@@ -1,0 +1,55 @@
+import { z } from 'zod';
+
+export const cities = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'];
+const diet = z.enum(['veg', 'jain', 'eggetarian', 'nonveg']);
+const allergenAliases = {
+  peanuts: 'peanut', tree_nuts: 'tree_nut', eggs: 'egg', milk: 'dairy',
+  soybeans: 'soy', soybean: 'soy',
+};
+
+const allergens = z.array(z.string().trim().min(1).max(50).transform(value => {
+  const key = value.toLowerCase().replace(/[\s-]+/g, '_');
+  return Object.hasOwn(allergenAliases, key) ? allergenAliases[key] : key;
+})).max(30).transform(values => [...new Set(values)]);
+
+const budget = z.number().int().positive();
+const address = z.strictObject({
+  label: z.string().trim().min(1).max(250),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+});
+
+export const evalProfile = z.strictObject({
+  diet, allergens, city: z.enum(cities), budget: budget.default(500),
+});
+export const profile = evalProfile.extend({ address });
+export const credentials = z.strictObject({
+  email: z.email().max(254).transform(value => value.toLowerCase()),
+  password: z.string().min(8).max(128),
+});
+export const signup = credentials.extend({ profile });
+
+export const restaurantId = z.string().regex(/^R\d{3}$/);
+export const dishId = z.string().regex(/^D\d{4}$/);
+export const orderId = z.uuid();
+export const dishFilters = z.strictObject({
+  dish: z.string().trim().min(1).max(100).optional(),
+  diet: diet.optional(),
+  exclude_allergens: allergens.optional(),
+  max_price: budget.optional(),
+  max_eta: z.number().int().positive().optional(),
+  min_spice: z.number().int().min(1).max(5).optional(),
+  max_spice: z.number().int().min(1).max(5).optional(),
+});
+export const search = dishFilters.extend({
+  name: z.string().trim().min(1).max(100).optional(),
+  cuisine: z.string().trim().min(1).max(100).optional(),
+  min_rating: z.number().min(0).max(5).optional(),
+});
+export const addItem = z.strictObject({
+  dish_id: dishId,
+  quantity: z.number().int().min(1).max(99).default(1),
+  max_total: budget.optional(),
+});
+export const editItem = addItem.extend({ quantity: z.number().int().min(0).max(99) });
+export const place = z.strictObject({ confirmation_id: z.uuid() });
