@@ -4,9 +4,10 @@ import { ZodError } from 'zod';
 import * as schemas from './schemas.js';
 import { cityCenters, getMenu, searchRestaurants } from './catalogue.js';
 import { CommerceError } from './errors.js';
-import { createSession, hashPassword, hashToken, verifyPassword } from './auth.js';
+import { createSession, hashPassword, requireBearer, verifyPassword } from './auth.js';
+import { mcpHandler } from './mcp.js';
 
-export function createApp(store, { now = Date.now, enableEval = false, trustProxy = false } = {}) {
+export function createApp(store, { now = Date.now, enableEval = false, trustProxy = false, mcpAllowedOrigins = [] } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', trustProxy);
@@ -17,7 +18,9 @@ export function createApp(store, { now = Date.now, enableEval = false, trustProx
   });
 
   const authLimit = rateLimit({ windowMs: 60_000, limit: 12, standardHeaders: 'draft-8', legacyHeaders: false });
+  const authenticate = requireBearer(store);
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
+  app.all('/mcp', authenticate, mcpHandler(store, mcpAllowedOrigins));
 
   app.post('/api/auth/signup', authLimit, async (req, res) => {
     const { email, password, profile } = schemas.signup.parse(req.body);
@@ -51,18 +54,7 @@ export function createApp(store, { now = Date.now, enableEval = false, trustProx
     app.post('/api/eval/token', (_req, _res, next) => next(new CommerceError(404, 'NOT_FOUND', 'Route not found.')));
   }
 
-  app.use('/api', (req, res, next) => {
-    const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
-    const hash = token && hashToken(token);
-    const user = hash && store.authenticate(hash);
-    if (!user) {
-      res.set('WWW-Authenticate', 'Bearer');
-      throw new CommerceError(401, 'UNAUTHORIZED', 'A valid bearer token is required.');
-    }
-    req.user = user;
-    req.sessionHash = hash;
-    next();
-  });
+  app.use('/api', authenticate);
 
   app.post('/api/auth/logout', (req, res) => {
     store.revokeSession(req.sessionHash);

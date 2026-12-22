@@ -10,5 +10,6 @@ const store = openStore(databasePath);
 const app = createApp(store, {
   enableEval: process.env.ENABLE_EVAL_TOKEN === 'true',
   trustProxy: Number(process.env.TRUST_PROXY_HOPS ?? 0),
+  mcpAllowedOrigins: (process.env.MCP_ALLOWED_ORIGINS ?? '').split(',').map(origin => origin.trim()).filter(Boolean),
 });
 app.listen(port, () => console.log(`Twiggy Commerce listening on port ${port}`));

@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Twiggy is a food-ordering service seeded with the supplied catalogue: 120 restaurants and 3,000 dishes across six Indian cities. **Step 1, the Commerce API, is implemented.** The Streamable HTTP MCP server, Genie chat, and intent evals are later steps.
+Twiggy is a food-ordering service seeded with the supplied catalogue: 120 restaurants and 3,000 dishes across six Indian cities. The Commerce API and Streamable HTTP MCP server are implemented. Genie chat and intent evals are pending.
 
 ## Run locally
 
@@ -31,7 +31,31 @@ $headers = @{ Authorization = "Bearer $token" }
 Invoke-RestMethod -Uri http://localhost:3000/api/restaurants/R001/menu -Headers $headers
 ```
 
-The token works on the Commerce API now. `/mcp` is part of Step 2. Leave test-token issuance disabled for regular deployments.
+The same token works on the Commerce API and at `/mcp`. Leave test-token issuance disabled for regular deployments. Normal users can use the token returned by signup or login.
+
+## Connect an MCP client
+
+Use Streamable HTTP at `http://localhost:3000/mcp` with `Authorization: Bearer <token>` on every request. To verify the connection with [MCP Inspector](https://github.com/modelcontextprotocol/inspector), reuse `$token` from the example above:
+
+```powershell
+npx --yes @modelcontextprotocol/inspector --cli http://localhost:3000/mcp --transport http --method tools/list --header "Authorization: Bearer $token"
+npx --yes @modelcontextprotocol/inspector --cli http://localhost:3000/mcp --transport http --method tools/call --tool-name get_menu --tool-arg restaurant_id=R001 --header "Authorization: Bearer $token"
+```
+
+| Tool | Arguments |
+| --- | --- |
+| `search_restaurants` | Optional `name`, `cuisine`, `min_rating`, and menu filters |
+| `get_menu` | `restaurant_id` and optional menu filters |
+| `add_to_cart` | `dish_id`, optional `quantity`, `max_total`, and `mode` (`add`, `set`, or `replace`). Use `set` with quantity `0` to remove. Use `replace` with `replace_dish_id` to swap atomically. |
+| `view_cart` | None |
+| `preview_order` | None; returns the itemized preview and `confirmation_id` |
+| `place_order` | `confirmation_id`; a result of `RECONFIRM_REQUIRED` means a new user confirmation is needed before using the returned ID |
+| `track_order` | `order_id` |
+| `cancel_order` | `order_id` |
+
+The endpoint is stateless and returns JSON per POST. It supports bearer-token headers; it doesn't advertise an OAuth sign-in flow. Clients sending an `Origin` header must use an exact origin listed in `MCP_ALLOWED_ORIGINS` (comma-separated). For remote use, run behind HTTPS with persistent storage for `DATABASE_PATH`.
+
+`npm test` exercises all eight tools with the official TypeScript MCP client over HTTP. MCP Inspector was also verified against the local endpoint.
 
 ## Commerce API
 

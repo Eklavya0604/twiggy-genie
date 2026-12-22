@@ -133,17 +133,24 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       const cart = loadCart(user);
       const dish = getDish(input.dish_id);
       const existing = cart.items.find(item => item.id === dish.id);
-      const quantity = mode === 'add' ? (existing?.quantity ?? 0) + input.quantity : input.quantity;
+      const replacing = mode === 'replace' ? cart.items.find(item => item.id === input.replace_dish_id) : null;
+      if (mode === 'replace' && (!replacing || replacing.id === dish.id)) {
+        throw new CommerceError(409, 'INVALID_REPLACEMENT', 'Choose a different dish to replace an existing cart item.');
+      }
+      const requested = input.quantity ?? replacing?.quantity ?? 1;
+      const quantity = mode === 'set' ? requested : (existing?.quantity ?? 0) + requested;
       if (quantity > 99) throw new CommerceError(409, 'QUANTITY_LIMIT', 'Quantity cannot exceed 99 per dish.');
       const maxTotal = input.max_total ?? cart.max_total;
-      checkBudget(cart.total - (existing?.subtotal ?? 0) + dish.price * quantity, maxTotal);
+      checkBudget(cart.total - (existing?.subtotal ?? 0) - (replacing?.subtotal ?? 0) + dish.price * quantity, maxTotal);
 
       if (quantity > 0) {
         orderableRestaurant(dish.restaurant_id, user);
         checkDish(dish, user);
-        if (cart.restaurant_id && cart.restaurant_id !== dish.restaurant_id) {
+        const remaining = cart.items.find(item => item.id !== replacing?.id);
+        if (remaining && remaining.restaurant_id !== dish.restaurant_id) {
           throw new CommerceError(409, 'RESTAURANT_MISMATCH', 'A cart can contain dishes from only one restaurant.');
         }
+        if (replacing) run('DELETE FROM cart_items WHERE user_id = ? AND dish_id = ?', user.id, replacing.id);
         run(`INSERT INTO carts VALUES (?, ?) ON CONFLICT(user_id)
           DO UPDATE SET max_total = excluded.max_total`, user.id, maxTotal);
         run(`INSERT INTO cart_items VALUES (?, ?, ?) ON CONFLICT(user_id, dish_id)

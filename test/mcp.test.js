@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { after, before, test } from 'node:test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { createApp } from '../src/app.js';
+import { openStore } from '../src/store.js';
+
+let time = Date.now();
+const now = () => time;
+const store = openStore(':memory:', { now });
+let base;
+let server;
+
+before(async () => {
+  server = createApp(store, { now, enableEval: true }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  store.close();
+});
+
+async function connect(t) {
+  const response = await fetch(`${base}/api/eval/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ diet: 'veg', city: 'Bengaluru', allergens: ['peanut'], budget: 500 }),
+  });
+  assert.equal(response.status, 200);
+  const { token } = await response.json();
+  const client = new Client({ name: 'twiggy-integration-test', version: '1.0.0' });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
+    requestInit: { headers: { Authorization: `Bearer ${token}` } },
+  }));
+  return { client, token };
+}
+
+async function call(client, name, args = {}, errorCode) {
+  const result = await client.callTool({ name, arguments: args });
+  if (errorCode) {
+    assert.equal(result.isError, true, JSON.stringify(result));
+    assert.equal(JSON.parse(result.content[0].text).code, errorCode);
+    return;
+  }
+  assert.equal(result.isError ?? false, false, JSON.stringify(result));
+  assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+  return result.structuredContent;
+}
+
+test('MCP requires a live bearer token and rejects untrusted origins', async t => {
+  const { client, token } = await connect(t);
+  const headers = { Authorization: `Bearer ${token}` };
+  const unauthenticated = await fetch(`${base}/mcp`);
+  assert.equal(unauthenticated.status, 401);
+  assert.equal(unauthenticated.headers.get('www-authenticate'), 'Bearer');
+  assert.equal((await fetch(`${base}/mcp`, { headers })).status, 405);
+  assert.equal((await fetch(`${base}/mcp`, { headers: { ...headers, Origin: 'https://untrusted.example' } })).status, 403);
+  assert.equal((await fetch(`${base}/api/auth/logout`, { method: 'POST', headers })).status, 204);
+  await assert.rejects(() => client.listTools(), { code: 401 });
+});
+
+test('official MCP client lists typed tools and completes a guarded checkout', async t => {
+  const { client } = await connect(t);
+  const { client: other } = await connect(t);
+  const { tools } = await client.listTools();
+  await other.listTools();
+  assert.deepEqual(tools.map(tool => tool.name), [
+    'search_restaurants', 'get_menu', 'add_to_cart', 'view_cart',
+    'preview_order', 'place_order', 'track_order', 'cancel_order',
+  ]);
+  assert.ok(tools.every(tool => tool.inputSchema?.type === 'object' && tool.outputSchema?.type === 'object'));
+
+  const search = await call(client, 'search_restaurants', { name: 'Chaat Hub 1', max_price: 343 });
+  assert.deepEqual(search.restaurants.map(r => r.id), ['R001']);
+  assert.ok(!Object.hasOwn(search.restaurants[0], 'description'));
+  const menu = await call(client, 'get_menu', { restaurant_id: 'R001', min_spice: 4 });
+  assert.ok(menu.dishes.some(d => d.id === 'D0001' && d.eta_minutes >= d.prep_minutes));
+  assert.ok(menu.dishes.every(d => d.veg_type === 'veg' && !d.allergens.includes('peanut')));
+
+  const invalid = await client.callTool({ name: 'place_order', arguments: {} });
+  assert.equal(invalid.isError, true);
+  await call(client, 'place_order', { confirmation_id: randomUUID() }, 'INVALID_CONFIRMATION');
+  await call(client, 'add_to_cart', { dish_id: 'D0010' }, 'ALLERGEN_MATCH');
+  await call(client, 'add_to_cart', { dish_id: 'D0002' }, 'DIET_MISMATCH');
+  await call(client, 'add_to_cart', { dish_id: 'D0301' }, 'RESTAURANT_CLOSED');
+  await call(client, 'add_to_cart', { dish_id: 'D0001', max_total: 300 }, 'OVER_BUDGET');
+  await call(client, 'add_to_cart', { dish_id: 'D0001', max_total: 700 });
+  await call(client, 'add_to_cart', { dish_id: 'D0001', mode: 'set', quantity: 2 });
+  const stale = await call(client, 'preview_order');
+  const swap = { mode: 'replace', replace_dish_id: 'D0001' };
+  await call(client, 'add_to_cart', { ...swap, dish_id: 'D0010' }, 'ALLERGEN_MATCH');
+  assert.equal((await call(client, 'view_cart')).total, 686);
+  const updated = await call(client, 'add_to_cart', { ...swap, dish_id: 'D0005' });
+  assert.deepEqual(updated.items.map(d => [d.id, d.quantity]), [['D0005', 2]]);
+  assert.equal((await call(other, 'view_cart')).total, 0);
+  await call(client, 'place_order', { confirmation_id: stale.confirmation_id }, 'INVALID_CONFIRMATION');
+  const { confirmation_id } = await call(client, 'preview_order');
+  await call(other, 'place_order', { confirmation_id }, 'INVALID_CONFIRMATION');
+  const { order } = await call(client, 'place_order', { confirmation_id });
+  await call(client, 'place_order', { confirmation_id }, 'INVALID_CONFIRMATION');
+  await call(other, 'track_order', { order_id: order.id }, 'ORDER_NOT_FOUND');
+  assert.equal((await call(client, 'track_order', { order_id: order.id })).status, 'PLACED');
+  assert.equal((await call(client, 'cancel_order', { order_id: order.id })).status, 'CANCELLED');
+});
+
+test('MCP checkout requires a second confirmation above ₹2,000 and rejects expired IDs', async t => {
+  const { client } = await connect(t);
+  await client.listTools();
+  await call(client, 'add_to_cart', { dish_id: 'D0001', quantity: 6 });
+  const first = await call(client, 'preview_order');
+  assert.equal(first.requires_second_confirmation, true);
+  time += 300_000;
+  await call(client, 'place_order', { confirmation_id: first.confirmation_id }, 'INVALID_CONFIRMATION');
+  const preview = await call(client, 'preview_order');
+  const next = await call(client, 'place_order', { confirmation_id: preview.confirmation_id });
+  assert.equal(next.status, 'RECONFIRM_REQUIRED');
+  assert.notEqual(next.confirmation_id, preview.confirmation_id);
+  assert.equal((await call(client, 'view_cart')).total, 2058);
+  await call(client, 'place_order', { confirmation_id: preview.confirmation_id }, 'INVALID_CONFIRMATION');
+  assert.equal((await call(client, 'place_order', { confirmation_id: next.confirmation_id })).order.total, 2058);
+});

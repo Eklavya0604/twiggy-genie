@@ -19,6 +19,21 @@ export function hashToken(token) {
   return createHash('sha256').update(token).digest('hex');
 }
 
+export function requireBearer(store) {
+  return (req, res, next) => {
+    const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1];
+    const hash = token && hashToken(token);
+    const user = hash && store.authenticate(hash);
+    if (!user) {
+      res.set('WWW-Authenticate', 'Bearer');
+      return res.status(401).json({ code: 'UNAUTHORIZED', message: 'A valid bearer token is required.' });
+    }
+    req.user = user;
+    req.sessionHash = hash;
+    next();
+  };
+}
+
 export function createSession(now, lifetime = 24 * 60 * 60_000) {
   const token = randomBytes(32).toString('base64url');
   return { token, hash: hashToken(token), expiresAt: now + lifetime };

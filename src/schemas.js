@@ -13,7 +13,7 @@ const allergens = z.array(z.string().trim().min(1).max(50).transform(value => {
 })).max(30).transform(values => [...new Set(values)]);
 
 const budget = z.number().int().positive();
-const address = z.strictObject({
+export const address = z.strictObject({
   label: z.string().trim().min(1).max(250),
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
