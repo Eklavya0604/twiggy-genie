@@ -72,11 +72,14 @@ async function setup(t, plannedCalls) {
 
 test('Genie streams real tool events, applies typed limits, and gates checkout on the newest preview', async t => {
   const chat = await setup(t, [[
+    ['get_menu', { restaurant_id: 'R001' }],
     ['add_to_cart', { dish_id: 'D0010' }],
     ['add_to_cart', { dish_id: 'D0001', max_total: 9999 }],
     ['add_to_cart', { dish_id: 'D0005' }],
     ['place_order', { confirmation_id: randomUUID() }],
-  ], [], [
+  ], [
+    ['view_cart', {}],
+    ['get_menu', { restaurant_id: 'R001' }],
     ['add_to_cart', { dish_id: 'D0005', mode: 'replace', replace_dish_id: 'D0005' }],
     ['add_to_cart', { dish_id: 'D0013', mode: 'replace', replace_dish_id: 'D0005' }],
   ], []]);
@@ -84,7 +87,7 @@ test('Genie streams real tool events, applies typed limits, and gates checkout o
   const preview = events.find(event => event.name === 'preview').data;
   assert.deepEqual(preview.items.map(item => item.id), ['D0005']);
   assert.equal(preview.total, 286);
-  assert.equal(events.filter(event => event.name === 'tool' && event.data.status === 'error').length, 2);
+  assert.ok(!events.some(event => event.name === 'cart' && event.data.total !== 286));
   assert.ok(!events.some(event => event.name === 'order' || event.data.name === 'place_order'));
   assert.ok(!(await chat('yes')).some(event => event.name === 'order'));
 
@@ -112,7 +115,7 @@ test('Genie cannot reuse a yes to approve the second high-value confirmation', a
 });
 
 test('Genie asks which dish without context and can edit quantity and swap across turns', async t => {
-  const chat = await setup(t, [[['add_to_cart', { dish_id: 'D0001' }]], []]);
+  const chat = await setup(t, [[['get_menu', { restaurant_id: 'R001' }], ['add_to_cart', { dish_id: 'D0001' }]], []]);
   const ambiguous = await chat('make it two');
   assert.equal(ambiguous.find(event => event.name === 'delta').data.text, 'Which dish would you like to add first?');
   await chat('I’d like a Mysore Masala Dosa');

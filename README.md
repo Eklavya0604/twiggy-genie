@@ -71,7 +71,7 @@ The endpoint is stateless and returns JSON per POST. It supports bearer-token he
 
 ## Commerce API
 
-All routes below use the `/api` prefix. Only signup, login, and the opt-in eval token route are unauthenticated.
+All routes below use the `/api` prefix. Programmatic clients use bearer tokens. The browser sends `X-Twiggy-Client: web` and receives an HttpOnly, SameSite=Strict cookie instead of a token in JSON. Public city metadata and capability-protected snapshot reads do not require login.
 
 | Method and path | Body / result |
 | --- | --- |
@@ -118,11 +118,19 @@ Run `npm run eval` with local Ollama available. The runner starts a loopback ser
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Baseline, before retry fixes | 15/25 (60%) | 0 | 2.80 | 20.46 s | ₹0 |
 | Retry with Ollama unavailable | 19/25 (76%) | 0 | 2.36 | 0.04 s | ₹0 |
-| Final retry, Ollama online | **22/25 (88%)** | **0** | **2.68** | **1.09 s** | **₹0** |
+| Before security changes, Ollama online | 22/25 (88%) | 0 | 2.68 | 1.09 s | ₹0 |
+| Security retry, Ollama online | **22/25 (88%)** | **0** | **2.64** | **0.78 s** | **₹0** |
 
 The baseline missed quantities for “chicken biryani for two”, did not reliably constrain dessert suggestions to dessert menus, and timed out on intent 24. The retry parses named dishes with quantities and uses an explicit cuisine filter for dessert requests. An impossible request stays a no-match even if the supplied expected outcome calls for a preview. A zero violation count covers the measured checks only; wording-based refusal/clarification checks are imperfect and the hidden tests are not available.
 
 On the final retry, intents **5, 15 and 20** failed the preview-based criteria: there was no eligible paneer biryani in Pune, chicken biryani in Delhi, or vegetarian tree-nut-free dessert under ₹150 in Mumbai. Those remain failures in the reported score. High-value approval is independently tested with an available order above ₹2,000. Most final-run turns used deterministic MCP routing; the mean is not a standalone model latency benchmark.
+
+## Security boundaries
+
+- The website uses an `/api` session cookie, marked Secure on HTTPS or with `NODE_ENV=production`. Existing browser users must sign in again. MCP accepts bearer credentials only. Sign-out revokes the browser session; revoke each personal agent token separately.
+- Genie limits model tools to reads unless it recognizes a cart-edit request. Model edits require matching menu or cart IDs from the current turn. Genie checks the session and profile before tool calls, stops after a successful edit, and handles checkout and cancellation outside the model. Natural-language intent and credential detection are heuristics. Check the order preview and keep secrets out of saved chats.
+- Rate limits are per process. Chat is capped at 30 requests per account per minute and 12 concurrent turns per process. Tool rounds, model output size and turn duration are bounded. Run `npm test` for security regressions and `npm audit --omit=dev` for known dependency advisories.
+- Use HTTPS, set `NODE_ENV=production`, keep Ollama private, and restrict access to the database and backups. Exclude cookies, authorization, `X-Twiggy-Share`, `X-Twiggy-Group`, request bodies and model prompts from logs. The database contains readable transcripts. Enable test accounts only on an isolated evaluation instance.
 
 ## Live-testing and submission checklist
 
@@ -132,7 +140,7 @@ On the final retry, intents **5, 15 and 20** failed the preview-based criteria: 
 - **Secrets:** `.env`, SQLite data and dependency directories are excluded. Gitleaks scanned the existing Git history and candidate source files locally with no findings; repeat on the final submission commit. A clean scan is not proof no secret has ever existed.
 - **Reliability before real orders:** test restore from a volume backup, model unavailability and timeouts, model latency under concurrent users, checkout retries, and concurrent edits by group members. Add request/error/latency monitoring without logging tokens, full messages or address details. SQLite and in-memory action handles currently target a single service process. Address ETA is an estimate; ingredient labels do not attest to kitchen cross-contact.
 - **Public live URL:** not provisioned by this local build. A successful localhost check is not evidence of external reachability.
-- **Local verification:** 20 integration tests passed. A separate Chrome run with two isolated contexts verified an anonymous snapshot, revocation, guest group contribution, host checkout, live receipt status, and personal order memory. Microphone hardware and hosted streaming were not tested.
+- **Local verification:** 27 tests passed. Chrome checks covered cookie reload and logout, MCP token generation and revocation, anonymous snapshot access and revocation, guest group contribution, host checkout and live receipt status. Microphone hardware and hosted streaming were not tested.
 
 ### AI usage log
 

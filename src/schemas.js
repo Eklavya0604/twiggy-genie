@@ -33,6 +33,7 @@ export const restaurantId = z.string().regex(/^R\d{3}$/);
 export const dishId = z.string().regex(/^D\d{4}$/);
 export const orderId = z.uuid();
 export const agentTokenId = z.uuid();
+export const capability = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const agentTokenInput = z.strictObject({ name: z.string().trim().min(1).max(80) });
 export const dishFilters = z.strictObject({
   dish: z.string().trim().min(1).max(100).optional(),

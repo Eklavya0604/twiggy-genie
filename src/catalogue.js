@@ -17,6 +17,7 @@ const restaurants = new Map(rawRestaurants.map(({ id, name, city, cuisine, ratin
   [id, { id, name, city, cuisine, rating, lat, lng, is_open, open_hours, price_band }]));
 const dishById = new Map(dishes.map(dish => [dish.id, dish]));
 const labelledAllergens = new Set(dishes.flatMap(dish => dish.allergens));
+export const isLabelledAllergen = name => labelledAllergens.has(name);
 const menus = Map.groupBy(dishes, dish => dish.restaurant_id);
 
 export function travelMinutes(restaurant, address) {

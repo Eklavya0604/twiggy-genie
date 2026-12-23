@@ -1,4 +1,13 @@
+import { z } from 'zod';
+
+const decisionSchema = z.union([
+  z.strictObject({ action: z.literal('reply'), text: z.string().max(4000) }),
+  z.strictObject({ action: z.string().min(1).max(64).refine(value => value !== 'reply'), args: z.record(z.string(), z.unknown()) }),
+]);
+
 export function createOllamaModel({ endpoint, model }) {
+  const url = new URL('/api/chat', endpoint);
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid Ollama endpoint.');
   return async (messages, tools, onText, signal) => {
     const actions = tools.map(({ function: tool }) => ({
       type: 'object', additionalProperties: false, required: ['action', 'args'],
@@ -25,8 +34,9 @@ export function createOllamaModel({ endpoint, model }) {
       }
       return { role: message.role, content: message.content };
     });
-    const response = await fetch(new URL('/api/chat', endpoint), {
+    const response = await fetch(url, {
       method: 'POST',
+      redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model, messages: prompt, format, stream: true,
@@ -35,14 +45,15 @@ export function createOllamaModel({ endpoint, model }) {
       signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
     });
     if (!response.ok || !response.body) {
-      const info = await response.json().catch(() => null);
-      throw new Error(`Ollama returned HTTP ${response.status}${info?.error ? `: ${info.error}` : '.'}`);
+      await response.body?.cancel();
+      throw new Error(`Ollama returned HTTP ${response.status}`);
     }
 
     let buffer = '';
     let decision = '';
     let sent = 0;
     let completed = false;
+    let received = 0;
 
     function streamReply() {
       const text = /^\s*\{\s*"action"\s*:\s*"reply"\s*,\s*"text"\s*:\s*"((?:[^"\\]|\\(?:[^u]|u[\da-f]{4}))*)/i.exec(decision)?.[1];
@@ -58,8 +69,11 @@ export function createOllamaModel({ endpoint, model }) {
     function consume(line) {
       if (!line.trim()) return;
       const event = JSON.parse(line);
-      if (event.error) throw new Error(event.error);
+      if (event.error || completed) throw new Error('Invalid Ollama stream.');
       if (event.message?.content) {
+        if (typeof event.message.content !== 'string' || decision.length + event.message.content.length > 8192) {
+          throw new Error('Invalid model decision.');
+        }
         decision += event.message.content;
         streamReply();
       }
@@ -67,17 +81,20 @@ export function createOllamaModel({ endpoint, model }) {
     }
 
     for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+      received += chunk.length;
+      if (received > 256 * 1024) throw new Error('Ollama stream exceeds limit.');
       const lines = (buffer + chunk).split('\n');
       buffer = lines.pop();
       for (const line of lines) consume(line);
     }
     consume(buffer);
     if (!completed) throw new Error('Ollama disconnected mid-response.');
-    const next = JSON.parse(decision);
+    const next = decisionSchema.parse(JSON.parse(decision));
     if (next.action === 'reply') {
       if (next.text.length > sent) onText(next.text.slice(sent));
       return { role: 'assistant', content: next.text };
     }
+    if (!tools.some(tool => tool.function.name === next.action)) throw new Error('Unexpected model action.');
     return { role: 'assistant', content: '', tool_calls: [{ function: { name: next.action, arguments: next.args } }] };
   };
 }

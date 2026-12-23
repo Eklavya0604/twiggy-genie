@@ -7,7 +7,7 @@ const messages = byId('messages');
 const composer = byId('chat-form');
 const authForm = byId('auth-form');
 const profileForm = byId('profile-form');
-let token = sessionStorage.getItem('twiggy-token');
+sessionStorage.removeItem('twiggy-token');
 let profile;
 let cities;
 let signup = false;
@@ -33,7 +33,9 @@ function element(tag, text, className) {
 
 function request(path, { body, method = body ? 'POST' : 'GET', signal } = {}) {
   const headers = new Headers();
-  if (token) headers.set('Authorization', `Bearer ${token}`);
+  headers.set('X-Twiggy-Client', 'web');
+  if (groupKey && (path === '/group' || path === '/group/items')) headers.set('X-Twiggy-Group', groupKey);
+  if (profile) headers.set('X-Twiggy-Account', profile.id);
   if (body) headers.set('Content-Type', 'application/json');
   return fetch(`/api${path}`, { method, headers, signal, body: body && JSON.stringify(body) });
 }
@@ -83,24 +85,18 @@ function clearPreview() {
   confirmButton = null;
 }
 
-async function connect(sessionToken) {
-  token = sessionToken;
-  try {
-    const [nextProfile, cart] = await Promise.all([json('/profile'), json('/cart')]);
-    sessionStorage.setItem('twiggy-token', token);
-    showAccount(nextProfile);
-    renderCart(cart);
-    if (groupKey) await loadGroup();
-    const chats = await refreshThreads();
-    const last = sessionStorage.getItem('twiggy-chat');
-    const recent = chats.find(chat => chat.id === last) ?? chats[0];
-    if (recent) await openChat(recent.id);
-    byId('message').focus();
-  } catch (error) {
-    token = null;
-    sessionStorage.removeItem('twiggy-token');
-    throw error;
-  }
+async function connect() {
+  const response = await request('/profile');
+  if (response.status === 401) return;
+  if (!response.ok) throw new Error('Could not load your profile.');
+  showAccount(await response.json());
+  renderCart(await json('/cart'));
+  if (groupKey) await loadGroup();
+  const chats = await refreshThreads();
+  const last = sessionStorage.getItem('twiggy-chat');
+  const recent = chats.find(chat => chat.id === last) ?? chats[0];
+  if (recent) await openChat(recent.id);
+  byId('message').focus();
 }
 
 async function refreshThreads() {
@@ -146,7 +142,7 @@ const groupKey = /^#group=([A-Za-z0-9_-]{43})$/.exec(location.hash)?.[1];
 async function loadGroup() {
   byId('group-panel').hidden = false;
   try {
-    const group = await json(`/group/${groupKey}`);
+    const group = await json('/group');
     byId('group-info').textContent = `${group.restaurant} · ${money(group.remaining)} remaining in the host’s budget`;
     byId('group-dish').replaceChildren(...group.dishes.map(d => new Option(`${d.name} · ${money(d.price)}`, d.id)));
     byId('group-add').disabled = !group.dishes.length;
@@ -159,7 +155,7 @@ byId('group-add').addEventListener('click', async () => {
   byId('group-add').disabled = true;
   try {
     const name = byId('group-dish').selectedOptions[0].text;
-    await json(`/group/${groupKey}/items`, { body: { dish_id: byId('group-dish').value } });
+    await json('/group/items', { body: { dish_id: byId('group-dish').value } });
     await loadGroup();
     byId('group-info').textContent = `Added ${name}. ${byId('group-info').textContent}`;
   } catch (error) { await loadGroup(); byId('group-info').textContent = error.message; }
@@ -403,7 +399,10 @@ async function send(message) {
     const response = await request('/genie/chat', {
       body: { conversation_id: conversationId, message, ...(parent && { reply_to: parent }) }, signal: controller.signal,
     });
-    if (!response.ok) throw new Error((await response.json()).message ?? 'Couldn’t start the chat.');
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.message ?? error.issues?.[0]?.message ?? 'Couldn’t start the chat.');
+    }
     let buffer = '';
     for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
       const frames = (buffer + chunk).split('\n\n');
@@ -451,8 +450,8 @@ authForm.addEventListener('submit', async event => {
     const { email, password } = authForm.elements;
     const body = { email: email.value, password: password.value };
     if (signup) body.profile = readPreferences(authForm);
-    const session = await json(signup ? '/auth/signup' : '/auth/login', { body });
-    await connect(session.token);
+    await json(signup ? '/auth/signup' : '/auth/login', { body });
+    await connect();
     authForm.reset();
   } catch (error) {
     byId('auth-error').textContent = error.message;
@@ -463,8 +462,8 @@ authForm.addEventListener('submit', async event => {
 byId('demo').addEventListener('click', async event => {
   event.currentTarget.disabled = true;
   try {
-    const session = await json('/eval/token', { body: { city: 'Bengaluru', diet: 'veg', budget: 500, allergens: ['peanut'] } });
-    await connect(session.token);
+    await json('/eval/token', { body: { city: 'Bengaluru', diet: 'veg', budget: 500, allergens: ['peanut'] } });
+    await connect();
   } catch (error) {
     byId('auth-error').textContent = error.message;
   } finally {
@@ -475,18 +474,15 @@ byId('logout').addEventListener('click', async () => {
   activeRequest?.abort();
   stopTracking();
   window.speechSynthesis?.cancel();
-  try { await json('/auth/logout', { method: 'POST' }); }
-  finally {
-    token = null;
-    sessionStorage.removeItem('twiggy-token');
-    sessionStorage.removeItem('twiggy-chat');
-    conversationId = null;
-    byId('chat-title').textContent = 'What are you craving?';
-    byId('thread-list').replaceChildren();
-    clearPreview();
-    messages.replaceChildren();
-    showAccount(null);
+  try {
+    const response = await request('/auth/logout', { method: 'POST' });
+    if (!response.ok && response.status !== 401) throw new Error();
+  } catch {
+    append(element('p', 'Could not confirm sign-out. Reload and try again.', 'muted'));
+    return;
   }
+  sessionStorage.removeItem('twiggy-chat');
+  location.reload();
 });
 byId('profile-button').addEventListener('click', () => {
   const { city, diet, budget, allergens, address } = profile;
@@ -541,7 +537,7 @@ try {
   setupPreferences('edit-profile');
   for (const field of byId('signup-profile').querySelectorAll('input, select')) field.disabled = true;
   byId('demo').hidden = !config.demo_enabled;
-  if (token) await connect(token);
+  await connect();
 } catch (error) {
   byId('auth-error').textContent = error.message;
 }

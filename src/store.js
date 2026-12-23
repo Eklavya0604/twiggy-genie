@@ -189,7 +189,8 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       const requested = input.quantity ?? replacing?.quantity ?? 1;
       const quantity = mode === 'set' ? requested : (existing?.quantity ?? 0) + requested;
       if (quantity > 99) throw new CommerceError(409, 'QUANTITY_LIMIT', 'Quantity cannot exceed 99 per dish.');
-      const maxTotal = input.max_total ?? cart.max_total;
+      const maxTotal = cart.max_total === null ? input.max_total ?? null
+        : Math.min(cart.max_total, input.max_total ?? Infinity);
       checkBudget(cart.total - (existing?.subtotal ?? 0) - (replacing?.subtotal ?? 0) + dish.price * quantity, maxTotal);
 
       if (quantity > 0) {

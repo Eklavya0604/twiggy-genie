@@ -146,7 +146,7 @@ export function createMcpServer(store, user) {
         isError = true;
         if (error instanceof CommerceError) result = { code: error.code, message: error.message };
         else {
-          console.error(error);
+          console.error('Unexpected MCP tool failure:', name);
           result = { code: 'INTERNAL_ERROR', message: 'Something went wrong.' };
         }
       }
@@ -173,7 +173,7 @@ export function mcpHandler(store, allowedOrigins) {
     }
     const server = createMcpServer(store, req.user);
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true, sessionIdGenerator: undefined });
-    res.on('close', () => server.close().catch(console.error));
+    res.on('close', () => server.close().catch(() => console.error('MCP transport close failed')));
     await server.connect(transport);
     await transport.handleRequest(req, res, req.body);
   };

@@ -24,8 +24,9 @@ after(async () => {
   store.close();
 });
 
-async function request(path, { token, body, method = body ? 'POST' : 'GET', status = 200 } = {}) {
+async function request(path, { token, groupKey, body, method = body ? 'POST' : 'GET', status = 200 } = {}) {
   const headers = {};
+  if (groupKey) headers['X-Twiggy-Group'] = groupKey;
   if (token) headers.authorization = `Bearer ${token}`;
   if (body) headers['content-type'] = 'application/json';
   const response = await fetch(`${base}/api${path}`, { method, headers, body: JSON.stringify(body) });
@@ -143,15 +144,16 @@ test('group guests can add only eligible dishes and cannot use the host preview'
   await add(host, 'D0001', 1, 200, 900);
   const preview = await request('/orders/preview', { token: host, method: 'POST' });
   const { key } = await request('/cart/group', { token: host, method: 'POST' });
-  const menu = await request(`/group/${key}`, { token: guest });
+  const access = { token: guest, groupKey: key };
+  const menu = await request('/group', access);
   assert.ok(menu.dishes.length);
   assert.ok(menu.dishes.every(d => !d.allergens.includes('peanut') && !d.allergens.includes('gluten')));
-  await request(`/group/${key}/items`, { token: guest, body: { dish_id: 'D0003' }, status: 409 });
-  await request(`/group/${key}/items`, { token: guest, body: { dish_id: 'D0010' }, status: 409 });
-  await request(`/group/${key}/items`, { token: guest, body: { dish_id: 'D0005' } });
+  await request('/group/items', { ...access, body: { dish_id: 'D0003' }, status: 409 });
+  await request('/group/items', { ...access, body: { dish_id: 'D0010' }, status: 409 });
+  await request('/group/items', { ...access, body: { dish_id: 'D0005' } });
   await request('/orders', { token: host, body: { confirmation_id: preview.confirmation_id }, status: 409 });
   assert.equal((await request('/cart', { token: host })).total, 629);
   assert.equal((await request('/cart', { token: guest })).total, 0);
   await request('/cart/group', { token: host, method: 'DELETE', status: 204 });
-  await request(`/group/${key}`, { token: guest, status: 404 });
+  await request('/group', { ...access, status: 404 });
 });

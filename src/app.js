@@ -5,7 +5,7 @@ import { ZodError } from 'zod';
 import * as schemas from './schemas.js';
 import { cityCenters, getMenu, searchRestaurants } from './catalogue.js';
 import { CommerceError } from './errors.js';
-import { createCredential, createSession, hashPassword, requireBearer, verifyPassword } from './auth.js';
+import { browserToken, cookieOptions, createCredential, createSession, hashPassword, hashToken, requireBearer, verifyPassword } from './auth.js';
 import { mcpHandler } from './mcp.js';
 import { genieHandler } from './genie.js';
 import { createOllamaModel } from './ollama.js';
@@ -17,31 +17,58 @@ export function createApp(store, {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', trustProxy);
-  app.use(express.json({ limit: '32kb' }));
-  app.use(express.static(fileURLToPath(new URL('../public/', import.meta.url)), {
-    setHeaders: res => {
-      res.set('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
-      res.set('X-Content-Type-Options', 'nosniff');
-    },
-  }));
-  app.use('/api', (_req, res, next) => {
+  app.use((req, res, next) => {
+    res.set({
+      'Content-Security-Policy': "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'no-referrer',
+      'Permissions-Policy': 'camera=(), geolocation=(), microphone=(self)',
+      'Cross-Origin-Resource-Policy': 'same-origin',
+    });
+    if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000');
+    next();
+  });
+  app.use(['/api', '/mcp'], (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
   });
+  app.use(['/api', '/mcp'], rateLimit({
+    windowMs: 60_000, limit: 1200, standardHeaders: 'draft-8', legacyHeaders: false,
+    message: { code: 'RATE_LIMIT', message: 'Too many requests. Try again in a minute.' },
+  }));
+  app.use('/api', (req, res, next) => {
+    const site = req.get('sec-fetch-site');
+    if (site && !['same-origin', 'none'].includes(site)) return res.status(403).json({ code: 'CROSS_ORIGIN' });
+    next();
+  });
+  app.use(express.json({ limit: '32kb', inflate: false }));
+  app.use(express.static(fileURLToPath(new URL('../public/', import.meta.url))));
 
   const authLimit = rateLimit({ windowMs: 60_000, limit: 12, standardHeaders: 'draft-8', legacyHeaders: false });
+  const perAccount = limit => rateLimit({
+    windowMs: 60_000, limit, keyGenerator: req => req.user.id, standardHeaders: 'draft-8', legacyHeaders: false,
+    message: { code: 'RATE_LIMIT', message: 'Too many requests. Try again in a minute.' },
+  });
+  function sendSession(req, res, session, profile) {
+    if (req.get('X-Twiggy-Client') !== 'web') return res.json({ token: session.token, ...(profile && { profile }) });
+    const previous = browserToken(req);
+    if (previous) store.revokeSession(hashToken(previous));
+    res.cookie('twiggy_session', session.token, { ...cookieOptions(req), maxAge: session.expiresAt - now() });
+    return res.json({ signed_in: true });
+  }
   const authenticate = requireBearer(store);
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
   app.get('/api/cities', (_req, res) => res.json({ cities: cityCenters, demo_enabled: enableEval }));
-  app.get('/api/shared/:key', (req, res) => res.json(store.readShare(req.params.key)));
-  app.all('/mcp', requireBearer(store, { allowAgent: true }), mcpHandler(store, mcpAllowedOrigins));
+  app.get('/api/shared', (req, res) => res.json(store.readShare(schemas.capability.parse(req.get('X-Twiggy-Share')))));
+  app.all('/mcp', requireBearer(store, { allowAgent: true }), perAccount(240), mcpHandler(store, mcpAllowedOrigins));
 
   app.post('/api/auth/signup', authLimit, async (req, res) => {
     const { email, password, profile } = schemas.signup.parse(req.body);
     const passwordHash = await hashPassword(password);
     const session = createSession(now());
     const user = store.createUser(profile, session, email, passwordHash);
-    res.status(201).json({ token: session.token, profile: user });
+    sendSession(req, res.status(201), session, user);
   });
 
   app.post('/api/auth/login', authLimit, async (req, res) => {
@@ -52,7 +79,7 @@ export function createApp(store, {
     }
     const session = createSession(now());
     store.addSession(row.id, session);
-    res.json({ token: session.token, profile: store.authenticate(session.hash) });
+    sendSession(req, res, session, store.authenticate(session.hash));
   });
 
   if (enableEval) {
@@ -62,16 +89,17 @@ export function createApp(store, {
       const [lat, lng] = cityCenters[profile.city];
       const session = createSession(now(), 60 * 60_000);
       store.createUser({ ...profile, address: { label: `${profile.city} city center`, lat, lng } }, session);
-      res.json({ token: session.token });
+      sendSession(req, res, session);
     });
   } else {
     app.post('/api/eval/token', (_req, _res, next) => next(new CommerceError(404, 'NOT_FOUND', 'Route not found.')));
   }
 
   app.use('/api', authenticate);
+  app.use('/api', perAccount(240));
 
   app.get('/api/agent-tokens', (req, res) => res.json(store.agentTokens(req.user)));
-  app.post('/api/agent-tokens', (req, res) => {
+  app.post('/api/agent-tokens', perAccount(6), (req, res) => {
     const { name } = schemas.agentTokenInput.parse(req.body);
     const credential = createCredential();
     const metadata = store.issueAgentToken(req.user, name, credential);
@@ -83,11 +111,12 @@ export function createApp(store, {
   });
   app.post('/api/auth/logout', (req, res) => {
     store.revokeSession(req.sessionHash);
+    if (browserToken(req)) res.clearCookie('twiggy_session', cookieOptions(req));
     res.sendStatus(204);
   });
   app.get('/api/profile', (req, res) => res.json(req.user));
   app.put('/api/profile', (req, res) => res.json(store.updateProfile(req.user, schemas.profile.parse(req.body))));
-  app.post('/api/genie/chat', genieHandler(store, model, now));
+  app.post('/api/genie/chat', perAccount(30), genieHandler(store, model, now));
   app.get('/api/genie/conversations', (req, res) => res.json(store.conversations(req.user)));
   app.post('/api/genie/conversations', (req, res) => res.status(201).json(store.newConversation(req.user)));
   app.get('/api/genie/conversations/:id', (req, res) => res.json(store.transcript(req.user, schemas.orderId.parse(req.params.id))));
@@ -110,10 +139,10 @@ export function createApp(store, {
   app.get('/api/cart', (req, res) => res.json(store.loadCart(req.user)));
   app.post('/api/cart/group', (req, res) => res.json(store.inviteGroup(req.user)));
   app.delete('/api/cart/group', (req, res) => { store.closeGroup(req.user); res.sendStatus(204); });
-  app.get('/api/group/:key', (req, res) => res.json(store.groupMenu(req.user, req.params.key)));
-  app.post('/api/group/:key/items', (req, res) => {
+  app.get('/api/group', (req, res) => res.json(store.groupMenu(req.user, schemas.capability.parse(req.get('X-Twiggy-Group')))));
+  app.post('/api/group/items', (req, res) => {
     const input = schemas.addItem.pick({ dish_id: true, quantity: true }).parse(req.body);
-    store.changeCart(req.user, input, 'add', req.params.key);
+    store.changeCart(req.user, input, 'add', schemas.capability.parse(req.get('X-Twiggy-Group')));
     res.json({ added: input.quantity, dish_id: input.dish_id });
   });
   app.post('/api/cart/items', (req, res) => {
@@ -154,17 +183,18 @@ export function createApp(store, {
   });
 
   app.use((_req, _res, next) => next(new CommerceError(404, 'NOT_FOUND', 'Route not found.')));
-  app.use((error, _req, res, _next) => {
+  app.use((error, _req, res, next) => {
+    if (res.headersSent) return next(error);
     if (error instanceof ZodError) {
       return res.status(400).json({ code: 'INVALID_INPUT', issues: error.issues.map(({ path, message }) => ({ path, message })) });
     }
     if (error instanceof CommerceError) {
       return res.status(error.status).json({ code: error.code, message: error.message });
     }
-    if (error.type === 'entity.parse.failed' || error.type === 'entity.too.large') {
+    if (['entity.parse.failed', 'entity.too.large', 'encoding.unsupported', 'charset.unsupported'].includes(error.type)) {
       return res.status(error.status).json({ code: 'INVALID_BODY', message: 'Send a valid JSON body within 32 KB.' });
     }
-    console.error(error);
+    console.error('Unexpected HTTP request failure');
     return res.status(500).json({ code: 'INTERNAL_ERROR', message: 'Something went wrong.' });
   });
 
