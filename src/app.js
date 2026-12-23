@@ -5,7 +5,7 @@ import { ZodError } from 'zod';
 import * as schemas from './schemas.js';
 import { cityCenters, getMenu, searchRestaurants } from './catalogue.js';
 import { CommerceError } from './errors.js';
-import { createSession, hashPassword, requireBearer, verifyPassword } from './auth.js';
+import { createCredential, createSession, hashPassword, requireBearer, verifyPassword } from './auth.js';
 import { mcpHandler } from './mcp.js';
 import { genieHandler } from './genie.js';
 import { createOllamaModel } from './ollama.js';
@@ -34,7 +34,7 @@ export function createApp(store, {
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
   app.get('/api/cities', (_req, res) => res.json({ cities: cityCenters, demo_enabled: enableEval }));
   app.get('/api/shared/:key', (req, res) => res.json(store.readShare(req.params.key)));
-  app.all('/mcp', authenticate, mcpHandler(store, mcpAllowedOrigins));
+  app.all('/mcp', requireBearer(store, { allowAgent: true }), mcpHandler(store, mcpAllowedOrigins));
 
   app.post('/api/auth/signup', authLimit, async (req, res) => {
     const { email, password, profile } = schemas.signup.parse(req.body);
@@ -70,6 +70,17 @@ export function createApp(store, {
 
   app.use('/api', authenticate);
 
+  app.get('/api/agent-tokens', (req, res) => res.json(store.agentTokens(req.user)));
+  app.post('/api/agent-tokens', (req, res) => {
+    const { name } = schemas.agentTokenInput.parse(req.body);
+    const credential = createCredential();
+    const metadata = store.issueAgentToken(req.user, name, credential);
+    res.status(201).json({ ...metadata, token: credential.token });
+  });
+  app.delete('/api/agent-tokens/:id', (req, res) => {
+    store.revokeAgentToken(req.user, schemas.agentTokenId.parse(req.params.id));
+    res.sendStatus(204);
+  });
   app.post('/api/auth/logout', (req, res) => {
     store.revokeSession(req.sessionHash);
     res.sendStatus(204);

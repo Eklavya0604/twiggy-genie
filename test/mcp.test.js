@@ -64,6 +64,47 @@ test('MCP requires a live bearer token and rejects untrusted origins', async t =
   await assert.rejects(() => client.listTools(), { code: 401 });
 });
 
+test('dashboard tokens work only on MCP, expire independently and can be revoked individually', async t => {
+  const owner = await connect(t);
+  const other = await connect(t);
+  const endpoint = `${base}/api/agent-tokens`;
+  const issue = async (name, token = owner.token) => {
+    const r = await fetch(endpoint, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }) });
+    assert.equal(r.status, 201);
+    assert.match(r.headers.get('cache-control'), /no-store/);
+    return r.json();
+  };
+  const first = await issue('Desktop');
+  const second = await issue('Inspector');
+  const bearer = token => ({ Authorization: `Bearer ${token}` });
+  const agent = async token => {
+    const client = new Client({ name: 'personal-agent', version: '1' });
+    t.after(() => client.close());
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: bearer(token) } }));
+    return client;
+  };
+  const desktop = await agent(first.token);
+  const inspector = await agent(second.token);
+  const listing = await (await fetch(endpoint, { headers: bearer(owner.token) })).json();
+  assert.equal(listing.length, 2);
+  assert.deepEqual(Object.keys(listing[0]).sort(), ['created_at', 'expires_at', 'id', 'name']);
+  assert.deepEqual(await (await fetch(endpoint, { headers: bearer(other.token) })).json(), []);
+  assert.equal((await fetch(`${endpoint}/${first.id}`, { method: 'DELETE', headers: bearer(other.token) })).status, 404);
+  assert.equal((await fetch(endpoint, { headers: bearer(first.token) })).status, 401);
+  assert.equal((await fetch(`${base}/api/profile`, { headers: bearer(first.token) })).status, 401);
+  await call(desktop, 'add_to_cart', { dish_id: 'D0001' });
+  assert.equal((await call(owner.client, 'view_cart')).total, 343);
+  assert.equal((await call(other.client, 'view_cart')).total, 0);
+  assert.equal((await fetch(`${endpoint}/${first.id}`, { method: 'DELETE', headers: bearer(owner.token) })).status, 204);
+  await assert.rejects(() => desktop.listTools(), { code: 401 });
+  assert.equal((await inspector.listTools()).tools.length, 8);
+  assert.equal((await fetch(`${base}/api/auth/logout`, { method: 'POST', headers: bearer(owner.token) })).status, 204);
+  assert.equal((await call(inspector, 'view_cart')).total, 343);
+  time = second.expires_at;
+  await assert.rejects(() => inspector.listTools(), { code: 401 });
+});
+
 test('official MCP client lists typed tools and completes a guarded checkout', async t => {
   const { client } = await connect(t);
   const { client: other } = await connect(t);

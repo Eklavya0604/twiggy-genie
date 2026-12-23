@@ -43,6 +43,10 @@ The same token works on the Commerce API and at `/mcp`. Leave test-token issuanc
 
 ## Connect an MCP client
 
+Sign in to Twiggy and click **Connect an AI agent** in the header. Copy the MCP server URL, name the connection (for example, “My desktop assistant”), and choose **Generate token**. Copy the token immediately: it is shown only in that dialog when created. Set the client transport to **Streamable HTTP**, paste the URL, and set the `Authorization` header to `Bearer <your token>`. Keep the actual token out of shared client configs.
+
+These personal access tokens are for `/mcp` only. They use the owner's current profile and cart, survive website logout, and cannot manage other tokens or access website account APIs. A regular account's token expires after 30 days (one hour for demo accounts). Reopen **Connect an AI agent** to see names and expiry dates or **Revoke** one connection; that token's next MCP request will be denied. Localhost URLs work only for clients on the same machine. The existing `/api/eval/token` contract still works for automated clients.
+
 Use Streamable HTTP at `http://localhost:3000/mcp` with `Authorization: Bearer <token>` on every request. To verify the connection with [MCP Inspector](https://github.com/modelcontextprotocol/inspector), reuse `$token` from the example above:
 
 ```powershell

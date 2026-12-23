@@ -1,3 +1,5 @@
+import { setupAgentConnections } from './agent-connections.js';
+
 const byId = id => document.getElementById(id);
 const formatMoney = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const money = amount => formatMoney.format(amount);
@@ -43,6 +45,8 @@ async function json(path, options) {
   if (!response.ok) throw new Error(result.message ?? result.issues?.[0]?.message ?? 'Request failed.');
   return result;
 }
+
+setupAgentConnections(json);
 
 function setupPreferences(id) {
   const container = byId(id);

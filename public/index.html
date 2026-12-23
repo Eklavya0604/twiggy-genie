@@ -11,6 +11,7 @@
   <header class="top">
     <div class="brand"><span class="mark" aria-hidden="true">✳</span><div>Twiggy <span>Genie</span></div></div>
     <div id="account-actions" class="account-actions" hidden>
+      <button id="connect-agent" class="quiet">Connect an AI agent</button>
       <button id="profile-button" class="quiet">Profile</button>
       <button id="logout" class="quiet">Sign out</button>
     </div>
@@ -81,6 +82,25 @@
     </section>
   </main>
 
+  <dialog id="agent-dialog" aria-labelledby="agent-title">
+    <h2 id="agent-title">Connect an AI agent</h2>
+    <p>Choose Streamable HTTP in your MCP client. Use this URL and send the token as <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+    <label>1. MCP server URL <input id="agent-url" readonly></label>
+    <button type="button" id="copy-agent-url" class="quiet">Copy URL</button>
+    <form id="agent-form">
+      <label>2. Name this connection <input id="agent-name" required maxlength="80" placeholder="e.g. My desktop assistant"></label>
+      <button type="submit" id="generate-agent">Generate token</button>
+    </form>
+    <div id="agent-secret" hidden>
+      <label>Copy this token now. It won’t be shown again. <input id="agent-value" readonly autocomplete="off" spellcheck="false"></label>
+      <button type="button" id="copy-agent-token">Copy token</button>
+    </div>
+    <p class="fine muted">This agent can use the ordering tools on your account. Revoke its token to disconnect it.</p>
+    <h3>Your connections</h3>
+    <div id="agent-connections"></div>
+    <p id="agent-notice" role="status"></p>
+    <button type="button" id="agent-done" class="quiet">Done</button>
+  </dialog>
   <dialog id="share-dialog">
     <h2>Share a read-only snapshot</h2>
     <p>Anyone with the link can read the messages and order summaries saved so far, including personal details you typed. They cannot edit your cart or see future turns.</p>

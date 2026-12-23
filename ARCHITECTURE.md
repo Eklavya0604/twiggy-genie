@@ -29,6 +29,8 @@ The local intent runner starts an isolated copy of the service and drives authen
 
 ### Conversation and action state
 
+**Agent credentials:** the authenticated dashboard issues named personal access tokens separately from login sessions. SQLite stores the token's hash, owner, display name, public ID and expiry in `agent_tokens`. Only `/mcp` accepts this credential type; each HTTP request checks current ownership/profile and expiry. Revocation deletes one owner-scoped row. The raw value leaves the server only in the uncached creation response and is not stored in browser storage. Login and evaluation tokens retain their original behavior.
+
 The browser creates an account-owned conversation on its first turn. SQLite stores the user message before execution, then saves the assistant's text and tool-outcome summaries together with the conversation's dietary limits, alternative-search mode and last order reference. The agent reads the last four completed exchanges (or an interruption marker) for context; menu, cart and order facts still come from live MCP calls. For example, a short dish follow-up checks the cart before answering, and replacement searches budget against the item being swapped.
 
 Conversation history and commerce state have different lifetimes. Saved chats survive restarts; executable preview and selection handles stay in memory, scoped to a conversation and bearer session. Prior cards reopen as text, not active buttons. Starting a conversation never clears the account's cart. Clients omitting `conversation_id` retain the earlier temporary session-based chat.

@@ -18,6 +18,11 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
     CREATE TABLE IF NOT EXISTS sessions (
       token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS agent_tokens (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), token_hash TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS agent_tokens_by_owner ON agent_tokens(user_id);
     CREATE TABLE IF NOT EXISTS carts (
       user_id TEXT PRIMARY KEY REFERENCES users(id), max_total INTEGER
     );
@@ -314,6 +319,26 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       return row ? publicUser(row) : null;
     },
     revokeSession: hash => run('DELETE FROM sessions WHERE token_hash = ?', hash),
+    issueAgentToken(user, name, credential) {
+      const createdAt = now();
+      const account = get('SELECT email FROM users WHERE id=?', user.id);
+      const lifetime = account.email ? 30 * 24 * 60 * 60_000 : 60 * 60_000;
+      const id = randomUUID();
+      const expiresAt = createdAt + lifetime;
+      run('INSERT INTO agent_tokens VALUES(?,?,?,?,?,?)', id, user.id, credential.hash, name, createdAt, expiresAt);
+      return { id, name, created_at: createdAt, expires_at: expiresAt };
+    },
+    agentTokens: user => all('SELECT id,name,created_at,expires_at FROM agent_tokens WHERE user_id=? ORDER BY created_at DESC,rowid DESC', user.id),
+    authenticateAgent(hash) {
+      const row = get(`SELECT u.id,u.profile FROM agent_tokens a JOIN users u ON u.id=a.user_id
+        WHERE a.token_hash=? AND a.expires_at>?`, hash, now());
+      return row ? publicUser(row) : null;
+    },
+    revokeAgentToken(user, id) {
+      if (!run('DELETE FROM agent_tokens WHERE user_id=? AND id=?', user.id, id).changes) {
+        throw new CommerceError(404, 'TOKEN_NOT_FOUND', 'Agent token not found.');
+      }
+    },
     inviteGroup(user) {
       const cart = loadCart(user);
       if (!cart.restaurant_id) throw new CommerceError(409, 'EMPTY_CART', 'Add a dish to your cart to choose the group restaurant first.');
