@@ -1,17 +1,29 @@
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
+import { fileURLToPath } from 'node:url';
 import { ZodError } from 'zod';
 import * as schemas from './schemas.js';
 import { cityCenters, getMenu, searchRestaurants } from './catalogue.js';
 import { CommerceError } from './errors.js';
 import { createSession, hashPassword, requireBearer, verifyPassword } from './auth.js';
 import { mcpHandler } from './mcp.js';
+import { genieHandler } from './genie.js';
+import { createOllamaModel } from './ollama.js';
 
-export function createApp(store, { now = Date.now, enableEval = false, trustProxy = false, mcpAllowedOrigins = [] } = {}) {
+export function createApp(store, {
+  now = Date.now, enableEval = false, trustProxy = false, mcpAllowedOrigins = [],
+  model = createOllamaModel({ endpoint: 'http://127.0.0.1:11434', model: 'qwen2.5-coder:3b' }),
+} = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', trustProxy);
   app.use(express.json({ limit: '32kb' }));
+  app.use(express.static(fileURLToPath(new URL('../public/', import.meta.url)), {
+    setHeaders: res => {
+      res.set('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+      res.set('X-Content-Type-Options', 'nosniff');
+    },
+  }));
   app.use('/api', (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
@@ -20,6 +32,8 @@ export function createApp(store, { now = Date.now, enableEval = false, trustProx
   const authLimit = rateLimit({ windowMs: 60_000, limit: 12, standardHeaders: 'draft-8', legacyHeaders: false });
   const authenticate = requireBearer(store);
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
+  app.get('/api/cities', (_req, res) => res.json({ cities: cityCenters, demo_enabled: enableEval }));
+  app.get('/api/shared/:key', (req, res) => res.json(store.readShare(req.params.key)));
   app.all('/mcp', authenticate, mcpHandler(store, mcpAllowedOrigins));
 
   app.post('/api/auth/signup', authLimit, async (req, res) => {
@@ -62,6 +76,15 @@ export function createApp(store, { now = Date.now, enableEval = false, trustProx
   });
   app.get('/api/profile', (req, res) => res.json(req.user));
   app.put('/api/profile', (req, res) => res.json(store.updateProfile(req.user, schemas.profile.parse(req.body))));
+  app.post('/api/genie/chat', genieHandler(store, model, now));
+  app.get('/api/genie/conversations', (req, res) => res.json(store.conversations(req.user)));
+  app.post('/api/genie/conversations', (req, res) => res.status(201).json(store.newConversation(req.user)));
+  app.get('/api/genie/conversations/:id', (req, res) => res.json(store.transcript(req.user, schemas.orderId.parse(req.params.id))));
+  app.post('/api/genie/conversations/:id/share', (req, res) => res.json(store.shareChat(req.user, schemas.orderId.parse(req.params.id))));
+  app.delete('/api/genie/conversations/:id/share', (req, res) => {
+    store.revokeShare(req.user, schemas.orderId.parse(req.params.id));
+    res.sendStatus(204);
+  });
 
   app.post('/api/restaurants/search', (req, res) => {
     res.json(searchRestaurants(req.user, schemas.search.parse(req.body ?? {})));
@@ -74,6 +97,14 @@ export function createApp(store, { now = Date.now, enableEval = false, trustProx
   });
 
   app.get('/api/cart', (req, res) => res.json(store.loadCart(req.user)));
+  app.post('/api/cart/group', (req, res) => res.json(store.inviteGroup(req.user)));
+  app.delete('/api/cart/group', (req, res) => { store.closeGroup(req.user); res.sendStatus(204); });
+  app.get('/api/group/:key', (req, res) => res.json(store.groupMenu(req.user, req.params.key)));
+  app.post('/api/group/:key/items', (req, res) => {
+    const input = schemas.addItem.pick({ dish_id: true, quantity: true }).parse(req.body);
+    store.changeCart(req.user, input, 'add', req.params.key);
+    res.json({ added: input.quantity, dish_id: input.dish_id });
+  });
   app.post('/api/cart/items', (req, res) => {
     res.json(store.changeCart(req.user, schemas.addItem.parse(req.body), 'add'));
   });
@@ -86,6 +117,27 @@ export function createApp(store, { now = Date.now, enableEval = false, trustProx
     res.status(result.status === 'PLACED' ? 201 : 200).json(result);
   });
   app.get('/api/orders/:id', (req, res) => res.json(store.trackOrder(req.user, schemas.orderId.parse(req.params.id))));
+  app.get('/api/orders/:id/events', (req, res) => {
+    const id = schemas.orderId.parse(req.params.id);
+    const first = store.trackOrder(req.user, id);
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
+    let status;
+    function publish(order) {
+      if (order.status !== status) {
+        status = order.status;
+        res.write(`data: ${JSON.stringify({ id, status })}\n\n`);
+      }
+      if (['DELIVERED', 'CANCELLED'].includes(status)) res.end();
+    }
+    publish(first);
+    if (!res.writableEnded) {
+      const timer = setInterval(() => {
+        if (!store.authenticate(req.sessionHash)) return res.end();
+        publish(store.trackOrder(req.user, id));
+      }, 1000);
+      res.once('close', () => clearInterval(timer));
+    }
+  });
   app.post('/api/orders/:id/cancel', (req, res) => {
     res.json(store.cancelOrder(req.user, schemas.orderId.parse(req.params.id)));
   });

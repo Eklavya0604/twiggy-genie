@@ -1,0 +1,543 @@
+const byId = id => document.getElementById(id);
+const formatMoney = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+const money = amount => formatMoney.format(amount);
+const messages = byId('messages');
+const composer = byId('chat-form');
+const authForm = byId('auth-form');
+const profileForm = byId('profile-form');
+let token = sessionStorage.getItem('twiggy-token');
+let profile;
+let cities;
+let signup = false;
+let busy = false;
+let replyTo = null;
+let confirmButton = null;
+let activeRequest = null;
+let conversationId = null;
+let loadingChat = false;
+const tracking = new Set();
+
+function stopTracking() {
+  for (const controller of tracking) controller.abort();
+  tracking.clear();
+}
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function request(path, { body, method = body ? 'POST' : 'GET', signal } = {}) {
+  const headers = new Headers();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (body) headers.set('Content-Type', 'application/json');
+  return fetch(`/api${path}`, { method, headers, signal, body: body && JSON.stringify(body) });
+}
+
+async function json(path, options) {
+  const response = await request(path, options);
+  if (response.status === 204) return;
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.message ?? result.issues?.[0]?.message ?? 'Request failed.');
+  return result;
+}
+
+function setupPreferences(id) {
+  const container = byId(id);
+  container.append(byId('preferences-template').content.cloneNode(true));
+  for (const city of Object.keys(cities)) container.querySelector('select[name=city]').append(new Option(city));
+}
+
+function readPreferences(form) {
+  const fields = new FormData(form);
+  const city = fields.get('city');
+  const lat = fields.get('lat');
+  const lng = fields.get('lng');
+  if (Boolean(lat) !== Boolean(lng)) throw new Error('Enter both coordinates, or leave both blank.');
+  const [latitude, longitude] = lat ? [Number(lat), Number(lng)] : cities[city];
+  return {
+    city, diet: fields.get('diet'), budget: Number(fields.get('budget')),
+    allergens: fields.get('allergens').split(',').map(value => value.trim()).filter(Boolean),
+    address: { label: fields.get('address'), lat: latitude, lng: longitude },
+  };
+}
+
+function showAccount(nextProfile) {
+  profile = nextProfile;
+  byId('welcome').hidden = Boolean(profile);
+  byId('workspace').hidden = !profile;
+  byId('account-actions').hidden = !profile;
+  byId('delivery-city').textContent = profile ? `DELIVERING IN ${profile.city.toUpperCase()}` : '';
+}
+
+function clearPreview() {
+  replyTo = null;
+  for (const button of messages.querySelectorAll('.meal-choice button')) button.disabled = true;
+  if (confirmButton) confirmButton.disabled = true;
+  confirmButton = null;
+}
+
+async function connect(sessionToken) {
+  token = sessionToken;
+  try {
+    const [nextProfile, cart] = await Promise.all([json('/profile'), json('/cart')]);
+    sessionStorage.setItem('twiggy-token', token);
+    showAccount(nextProfile);
+    renderCart(cart);
+    if (groupKey) await loadGroup();
+    const chats = await refreshThreads();
+    const last = sessionStorage.getItem('twiggy-chat');
+    const recent = chats.find(chat => chat.id === last) ?? chats[0];
+    if (recent) await openChat(recent.id);
+    byId('message').focus();
+  } catch (error) {
+    token = null;
+    sessionStorage.removeItem('twiggy-token');
+    throw error;
+  }
+}
+
+async function refreshThreads() {
+  const chats = await json('/genie/conversations');
+  byId('thread-list').replaceChildren(...chats.map(chat => {
+    const button = element('button', chat.title, 'quiet');
+    button.title = chat.title;
+    button.setAttribute('aria-current', String(chat.id === conversationId));
+    button.addEventListener('click', () => openChat(chat.id));
+    return button;
+  }));
+  return chats;
+}
+
+async function openChat(id) {
+  if (busy || loadingChat) return;
+  loadingChat = true;
+  try {
+    const thread = id && await json(`/genie/conversations/${id}`);
+    const cart = await json('/cart');
+    stopTracking();
+    clearPreview();
+    conversationId = id;
+    if (id) sessionStorage.setItem('twiggy-chat', id);
+    else sessionStorage.removeItem('twiggy-chat');
+    messages.replaceChildren();
+    byId('message').value = '';
+    for (const turn of thread?.turns ?? []) {
+      append(element('div', turn.message, 'bubble user'));
+      append(element('div', turn.answer, 'bubble'));
+    }
+    renderCart(cart);
+    byId('chat-title').textContent = thread?.title ?? 'What are you craving?';
+    await refreshThreads();
+    byId('message').focus();
+  } catch (error) {
+    append(element('div', error.message, 'bubble'));
+  } finally { loadingChat = false; }
+}
+
+byId('new-chat').addEventListener('click', () => openChat(null));
+const groupKey = /^#group=([A-Za-z0-9_-]{43})$/.exec(location.hash)?.[1];
+async function loadGroup() {
+  byId('group-panel').hidden = false;
+  try {
+    const group = await json(`/group/${groupKey}`);
+    byId('group-info').textContent = `${group.restaurant} · ${money(group.remaining)} remaining in the host’s budget`;
+    byId('group-dish').replaceChildren(...group.dishes.map(d => new Option(`${d.name} · ${money(d.price)}`, d.id)));
+    byId('group-add').disabled = !group.dishes.length;
+  } catch (error) {
+    byId('group-info').textContent = error.message;
+    byId('group-add').disabled = true;
+  }
+}
+byId('group-add').addEventListener('click', async () => {
+  byId('group-add').disabled = true;
+  try {
+    const name = byId('group-dish').selectedOptions[0].text;
+    await json(`/group/${groupKey}/items`, { body: { dish_id: byId('group-dish').value } });
+    await loadGroup();
+    byId('group-info').textContent = `Added ${name}. ${byId('group-info').textContent}`;
+  } catch (error) { await loadGroup(); byId('group-info').textContent = error.message; }
+});
+byId('group-invite').addEventListener('click', () => {
+  byId('group-url').value = '';
+  byId('group-notice').textContent = '';
+  byId('group-dialog').showModal();
+});
+byId('group-close').addEventListener('click', () => byId('group-dialog').close());
+byId('make-invite').addEventListener('click', async () => {
+  try {
+    const { key } = await json('/cart/group', { method: 'POST' });
+    byId('group-url').value = `${location.origin}/#group=${key}`;
+    byId('group-url').select();
+    byId('group-notice').textContent = 'Copy the invite to share.';
+  } catch (error) { byId('group-notice').textContent = error.message; }
+});
+byId('end-invite').addEventListener('click', async () => {
+  try {
+    await json('/cart/group', { method: 'DELETE' });
+    byId('group-url').value = '';
+    byId('group-notice').textContent = 'Invite closed.';
+  } catch (error) { byId('group-notice').textContent = error.message; }
+});
+byId('share-chat').addEventListener('click', () => {
+  byId('share-url').value = '';
+  byId('share-notice').textContent = conversationId ? '' : 'Send a message before sharing this chat.';
+  byId('create-share').disabled = !conversationId || busy;
+  byId('revoke-share').disabled = !conversationId;
+  byId('share-dialog').showModal();
+});
+byId('close-share').addEventListener('click', () => byId('share-dialog').close());
+byId('create-share').addEventListener('click', async () => {
+  try {
+    const { key } = await json(`/genie/conversations/${conversationId}/share`, { method: 'POST' });
+    byId('share-url').value = `${location.origin}/shared.html#${key}`;
+    byId('share-url').select();
+    byId('share-notice').textContent = 'Link ready to copy.';
+  } catch (error) { byId('share-notice').textContent = error.message; }
+});
+byId('revoke-share').addEventListener('click', async () => {
+  try {
+    await json(`/genie/conversations/${conversationId}/share`, { method: 'DELETE' });
+    byId('share-url').value = '';
+    byId('share-notice').textContent = 'Link revoked.';
+  } catch (error) { byId('share-notice').textContent = error.message; }
+});
+
+function renderCart(cart) {
+  const lines = byId('cart-lines');
+  lines.replaceChildren();
+  if (!cart.items.length) {
+    lines.append(element('p', 'Your cart is empty. Ask Genie to find something for you.', 'muted'));
+    return;
+  }
+  const addLine = (name, amount, total = false) => {
+    const line = element('div', undefined, total ? 'line total' : 'line');
+    line.append(element('span', name), element('span', money(amount)));
+    lines.append(line);
+  };
+  for (const item of cart.items) addLine(`${item.quantity} × ${item.name}`, item.subtotal);
+  addLine('Total', cart.total, true);
+}
+
+function append(node) {
+  messages.append(node);
+  messages.scrollTop = messages.scrollHeight;
+}
+
+function showComparison(data) {
+  clearPreview();
+  replyTo = data.reply_to;
+  const card = element('section', undefined, 'comparison');
+  card.append(element('p', 'MENU COMPARISON', 'eyebrow'), element('h3', 'Which trade-off works for you?'));
+  const scope = `${data.dish_count} matching dishes across ${data.restaurant_count} open restaurants in ${data.city}.`;
+  const budget = data.replacing
+    ? `Alternatives to ${data.replacing.quantity} × ${data.replacing.name}, within ${money(data.remaining)} for the replacement.`
+    : data.cart_total
+    ? `${money(data.remaining)} available after your ${money(data.cart_total)} cart.`
+    : `Up to ${money(data.remaining)} for one serving.`;
+  card.append(element('p', `${scope} ${budget}`, 'muted'));
+  const diets = { veg: 'Vegetarian', nonveg: 'All diets', jain: 'Jain', eggetarian: 'Eggetarian' };
+  const dietsApplied = [...new Set([data.diet, data.requested_diet].filter(Boolean))].map(diet => diets[diet]);
+  const exclusions = data.excluded_allergens.map(name => name.replaceAll('_', ' '));
+  card.append(element('p', `${dietsApplied.join(' · ')}${exclusions.length ? ` · Excludes ${exclusions.join(', ')} by menu label` : ''}`, 'fine'));
+  for (const [index, option] of data.options.entries()) {
+    const row = element('article', undefined, 'meal-choice');
+    row.append(element('span', option.reasons.join(' · '), 'choice-label'),
+      element('h4', option.name), element('p', option.restaurant, 'muted'),
+      element('p', `${money(option.price)} · ${option.eta_minutes} min ETA · ${option.rating}/5 rating · Spice ${option.spice_level}/5`));
+    const action = data.replacing ? 'Swap to' : 'Add';
+    const button = element('button', `${action} option ${index + 1}`, 'quiet');
+    button.type = 'button';
+    button.setAttribute('aria-label', `${action} option ${index + 1}: ${option.name}`);
+    button.addEventListener('click', () => send(`Choose option ${index + 1}`));
+    row.append(button);
+    card.append(row);
+  }
+  card.append(element('p', data.replacing ? 'Your current dish stays in the cart unless you choose a replacement.' : 'Choose one to add it to your cart. You’ll review it before ordering.', 'fine muted'));
+  append(card);
+}
+
+function showPreview(data) {
+  clearPreview();
+  replyTo = data.reply_to;
+  const card = element('section', undefined, 'preview');
+  card.append(element('strong', data.reconfirm ? 'Confirm the high-value order again' : 'Review your order'));
+  const items = element('ul');
+  for (const { quantity, name, subtotal } of data.items) items.append(element('li', `${quantity} × ${name} · ${money(subtotal)}`));
+  card.append(items, element('p', `${money(data.total)} total · ${data.eta_minutes} min ETA`), element('p', `Deliver to: ${data.address}`));
+  if (data.checks?.length) {
+    const facts = element('ul', undefined, 'fit-checks');
+    for (const check of data.checks) facts.append(element('li', check));
+    card.append(element('strong', 'How it fits'), facts);
+  }
+  if (data.requires_second_confirmation && !data.reconfirm) {
+    card.append(element('p', 'Orders above ₹2,000 need one extra confirmation.'));
+  }
+  confirmButton = element('button', data.reconfirm ? 'Yes, confirm again' : 'Yes, confirm');
+  confirmButton.type = 'button';
+  confirmButton.disabled = busy;
+  confirmButton.addEventListener('click', () => send('yes'));
+  card.append(confirmButton);
+  append(card);
+  renderCart(data);
+}
+
+function showOrder(order) {
+  const card = element('section', undefined, 'preview');
+  card.append(element('strong', 'Order placed'), element('p', `${money(order.total)} · ${order.eta_minutes} min ETA`),
+    element('p', `Order ID: ${order.id}`));
+  const track = element('button', 'Track order', 'quiet');
+  track.type = 'button';
+  track.addEventListener('click', () => send(`Track order ${order.id}`));
+  const cancel = element('button', 'Cancel order', 'quiet');
+  cancel.type = 'button';
+  cancel.addEventListener('click', () => send(`Cancel order ${order.id}`));
+  const actions = element('div', undefined, 'account-actions');
+  actions.append(track, cancel);
+  card.append(actions);
+  append(card);
+  const status = element('p', 'Connecting to live tracking…', 'fine');
+  status.setAttribute('role', 'status');
+  card.append(status);
+  watchOrder(order.id, status);
+}
+
+async function watchOrder(id, label) {
+  const controller = new AbortController();
+  tracking.add(controller);
+  let terminal = false;
+  try {
+    const response = await request(`/orders/${id}/events`, { signal: controller.signal });
+    if (!response.ok) throw new Error('Tracking unavailable.');
+    let buffer = '';
+    for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+      const frames = (buffer + chunk).split('\n\n');
+      buffer = frames.pop();
+      for (const frame of frames) {
+        const { status } = JSON.parse(frame.slice(6));
+        label.textContent = `Live status: ${status.toLowerCase().replaceAll('_', ' ')}`;
+        terminal = ['CANCELLED', 'DELIVERED'].includes(status);
+      }
+    }
+  } catch { /* Manual tracking remains available when the stream disconnects. */ }
+  finally {
+    tracking.delete(controller);
+    if (!terminal && !controller.signal.aborted) label.textContent = 'Live updates disconnected. Use Track order to refresh.';
+  }
+}
+
+async function send(message) {
+  if (busy || loadingChat || !message.trim()) return;
+  busy = true;
+  byId('send').disabled = true;
+  byId('message').value = '';
+  const parent = replyTo;
+  clearPreview();
+  append(element('div', message, 'bubble user'));
+  const trace = element('details', undefined, 'trace');
+  const tools = element('ol');
+  trace.open = true;
+  trace.append(element('summary', 'Genie is working…'), tools);
+  append(trace);
+  let bubble;
+  let reply = '';
+  let currentTool;
+  const controller = new AbortController();
+  activeRequest = controller;
+
+  function event(type, data) {
+    switch (type) {
+      case 'delta':
+        if (!bubble) {
+          bubble = element('div', '', 'bubble');
+          append(bubble);
+        }
+        reply += data.text;
+        bubble.textContent = reply.replace(/[ \t]+/g, ' ').replace(/ +([,.!?;:])/g, '$1');
+        messages.scrollTop = messages.scrollHeight;
+        break;
+      case 'tool':
+        if (data.status === 'running') {
+          currentTool = element('li');
+          tools.append(currentTool);
+        }
+        if (currentTool) {
+          const label = data.name.replaceAll('_', ' ');
+          currentTool.textContent = data.message ? `${label} — ${data.message}` : `${label} — ${data.status}`;
+        }
+        break;
+      case 'cart': renderCart(data); break;
+      case 'comparison': showComparison(data); break;
+      case 'cancel_preview': {
+        clearPreview();
+        replyTo = data.reply_to;
+        const card = element('section', undefined, 'preview');
+        card.append(element('strong', 'Cancel this order?'),
+          element('p', `Order ${data.order_id} · ${money(data.total)} · ${data.status.toLowerCase()}`));
+        confirmButton = element('button', 'Yes, cancel order');
+        confirmButton.type = 'button';
+        confirmButton.disabled = busy;
+        confirmButton.addEventListener('click', () => send('yes'));
+        card.append(confirmButton);
+        append(card);
+        break;
+      }
+      case 'preview': showPreview(data); break;
+      case 'order': showOrder(data); break;
+      case 'error': append(element('div', data.message, 'bubble')); break;
+    }
+  }
+
+  try {
+    if (!conversationId) {
+      conversationId = (await json('/genie/conversations', { method: 'POST' })).id;
+      sessionStorage.setItem('twiggy-chat', conversationId);
+      byId('chat-title').textContent = message.slice(0, 70);
+    }
+    const response = await request('/genie/chat', {
+      body: { conversation_id: conversationId, message, ...(parent && { reply_to: parent }) }, signal: controller.signal,
+    });
+    if (!response.ok) throw new Error((await response.json()).message ?? 'Couldn’t start the chat.');
+    let buffer = '';
+    for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+      const frames = (buffer + chunk).split('\n\n');
+      buffer = frames.pop();
+      for (const frame of frames) {
+        const [type, payload] = frame.split('\n');
+        event(type.slice(7), JSON.parse(payload.slice(6)));
+      }
+    }
+    if (byId('speak').checked && 'speechSynthesis' in window) {
+      const text = messages.lastElementChild?.innerText || reply;
+      if (text) window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+    }
+  } catch (error) {
+    if (!controller.signal.aborted) append(element('div', error.message, 'bubble'));
+  } finally {
+    activeRequest = null;
+    busy = false;
+    byId('send').disabled = false;
+    if (confirmButton) confirmButton.disabled = false;
+    if (tools.children.length) {
+      trace.firstChild.textContent = `Tool activity (${tools.children.length})`;
+      trace.open = false;
+    } else trace.remove();
+    if (profile) byId('message').focus();
+    if (profile && !controller.signal.aborted) await refreshThreads().catch(error => append(element('div', error.message, 'bubble')));
+  }
+}
+
+byId('auth-toggle').addEventListener('click', () => {
+  signup = !signup;
+  byId('signup-profile').hidden = !signup;
+  for (const field of byId('signup-profile').querySelectorAll('input, select')) field.disabled = !signup;
+  byId('auth-title').textContent = signup ? 'Create an account' : 'Sign in';
+  byId('auth-submit').textContent = signup ? 'Create account' : 'Sign in';
+  byId('auth-toggle').textContent = signup ? 'Already have an account? Sign in' : 'Create an account';
+  authForm.elements.password.autocomplete = signup ? 'new-password' : 'current-password';
+  byId('auth-error').textContent = '';
+});
+authForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  byId('auth-error').textContent = '';
+  byId('auth-submit').disabled = true;
+  try {
+    const { email, password } = authForm.elements;
+    const body = { email: email.value, password: password.value };
+    if (signup) body.profile = readPreferences(authForm);
+    const session = await json(signup ? '/auth/signup' : '/auth/login', { body });
+    await connect(session.token);
+    authForm.reset();
+  } catch (error) {
+    byId('auth-error').textContent = error.message;
+  } finally {
+    byId('auth-submit').disabled = false;
+  }
+});
+byId('demo').addEventListener('click', async event => {
+  event.currentTarget.disabled = true;
+  try {
+    const session = await json('/eval/token', { body: { city: 'Bengaluru', diet: 'veg', budget: 500, allergens: ['peanut'] } });
+    await connect(session.token);
+  } catch (error) {
+    byId('auth-error').textContent = error.message;
+  } finally {
+    byId('demo').disabled = false;
+  }
+});
+byId('logout').addEventListener('click', async () => {
+  activeRequest?.abort();
+  stopTracking();
+  window.speechSynthesis?.cancel();
+  try { await json('/auth/logout', { method: 'POST' }); }
+  finally {
+    token = null;
+    sessionStorage.removeItem('twiggy-token');
+    sessionStorage.removeItem('twiggy-chat');
+    conversationId = null;
+    byId('chat-title').textContent = 'What are you craving?';
+    byId('thread-list').replaceChildren();
+    clearPreview();
+    messages.replaceChildren();
+    showAccount(null);
+  }
+});
+byId('profile-button').addEventListener('click', () => {
+  const { city, diet, budget, allergens, address } = profile;
+  const values = { city, diet, budget, allergens: allergens.join(', '), address: address.label, lat: address.lat, lng: address.lng };
+  for (const [key, value] of Object.entries(values)) profileForm.elements[key].value = value;
+  byId('profile-error').textContent = '';
+  byId('profile-dialog').showModal();
+});
+byId('profile-close').addEventListener('click', () => byId('profile-dialog').close());
+profileForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  try {
+    showAccount(await json('/profile', { method: 'PUT', body: readPreferences(profileForm) }));
+    renderCart(await json('/cart'));
+    clearPreview();
+    byId('profile-dialog').close();
+  } catch (error) {
+    byId('profile-error').textContent = error.message;
+  }
+});
+composer.addEventListener('submit', event => {
+  event.preventDefault();
+  send(byId('message').value);
+});
+const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+if (Recognition) {
+  const dictate = byId('dictate');
+  dictate.hidden = false;
+  dictate.addEventListener('click', () => {
+    const recognition = new Recognition();
+    recognition.lang = 'en-IN';
+    recognition.onresult = event => {
+      byId('message').value = event.results[0][0].transcript.slice(0, 1000);
+      byId('message').focus();
+    };
+    recognition.onerror = () => append(element('p', 'Dictation unavailable. Type your message instead.', 'muted'));
+    recognition.onend = () => { dictate.disabled = false; dictate.textContent = 'Dictate'; };
+    dictate.disabled = true;
+    dictate.textContent = 'Listening…';
+    recognition.start();
+  });
+}
+byId('speech-control').hidden = !('speechSynthesis' in window);
+for (const button of document.querySelectorAll('[data-prompt]')) {
+  button.addEventListener('click', () => send(button.dataset.prompt));
+}
+
+try {
+  const config = await json('/cities');
+  cities = config.cities;
+  setupPreferences('signup-profile');
+  setupPreferences('edit-profile');
+  for (const field of byId('signup-profile').querySelectorAll('input, select')) field.disabled = true;
+  byId('demo').hidden = !config.demo_enabled;
+  if (token) await connect(token);
+} catch (error) {
+  byId('auth-error').textContent = error.message;
+}

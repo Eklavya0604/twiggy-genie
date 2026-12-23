@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Twiggy Genie · Food, your way</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="mark" aria-hidden="true">✳</span><div>Twiggy <span>Genie</span></div></div>
+    <div id="account-actions" class="account-actions" hidden>
+      <button id="profile-button" class="quiet">Profile</button>
+      <button id="logout" class="quiet">Sign out</button>
+    </div>
+  </header>
+  <main>
+    <section id="welcome" class="welcome">
+      <div class="intro">
+        <p class="eyebrow">TWIGGY · YOUR FOOD ASSISTANT</p>
+        <h1>Good food.<br>Just ask.</h1>
+        <p>Tell Genie what you’re craving. Find a dish that fits your budget, diet and delivery time, then review your cart before you order.</p>
+      </div>
+      <section class="auth panel" aria-labelledby="auth-title">
+        <h2 id="auth-title">Sign in</h2>
+        <form id="auth-form">
+          <label>Email <input name="email" type="email" autocomplete="email" required></label>
+          <label>Password <input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
+          <div class="preferences" id="signup-profile" hidden></div>
+          <button id="auth-submit" type="submit">Sign in</button>
+        </form>
+        <button id="auth-toggle" class="quiet">Create an account</button>
+        <button id="demo" class="quiet" hidden>Try a local demo</button>
+        <p id="auth-error" role="alert"></p>
+      </section>
+    </section>
+    <section id="workspace" class="workspace" hidden>
+      <nav class="panel threads" aria-label="Saved conversations">
+        <p class="eyebrow">CONVERSATIONS</p>
+        <button type="button" id="new-chat">+ New chat</button>
+        <div id="thread-list"></div>
+        <button type="button" id="share-chat" class="quiet">Share this chat</button>
+        <p class="muted fine">Separate chats, one shared cart.</p>
+      </nav>
+      <section class="panel chat" aria-labelledby="chat-title">
+        <div class="section-title">
+          <p class="eyebrow" id="delivery-city"></p>
+          <h1 id="chat-title">What are you craving?</h1>
+          <div class="suggestions">
+            <button class="quiet compare-shortcut" data-prompt="Compare meals under ₹300">Compare meals under ₹300</button>
+            <button class="quiet" data-prompt="Order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I’m vegetarian">Spicy under ₹300</button>
+            <button class="quiet" data-prompt="Find me a Jain lunch">Jain lunch</button>
+            <button class="quiet" data-prompt="Preview my cart">Preview my cart</button>
+            <button class="quiet" data-prompt="What’s my usual?">My usual</button>
+            <button class="quiet" data-prompt="Suggest a meal for right now">For right now</button>
+          </div>
+        </div>
+        <div id="messages" role="log" aria-label="Conversation" class="messages"></div>
+        <form id="chat-form" class="composer">
+          <label class="sr-only" for="message">Message Genie</label>
+          <input id="message" name="message" placeholder="Try “compare spicy meals within 30 minutes”" maxlength="1000" autocomplete="off" required>
+          <button type="button" id="dictate" class="quiet" hidden>Dictate</button>
+          <button id="send" type="submit">Send</button>
+        </form>
+        <p class="muted fine">Genie waits for you to confirm before placing an order.</p>
+        <label id="speech-control" hidden><span><input type="checkbox" id="speak"> Read replies aloud</span></label>
+      </section>
+      <aside class="panel cart" aria-labelledby="cart-title">
+        <p class="eyebrow">LIVE CART</p>
+        <h2 id="cart-title">Your order</h2>
+        <div id="cart-lines" aria-live="polite"></div>
+        <button type="button" id="group-invite" class="quiet">Invite friends to add dishes</button>
+        <section id="group-panel" hidden>
+          <h3>Group order</h3>
+          <p id="group-info"></p>
+          <label>Dish to contribute <select id="group-dish"></select></label>
+          <button id="group-add" type="button">Add one to group</button>
+        </section>
+      </aside>
+    </section>
+  </main>
+
+  <dialog id="share-dialog">
+    <h2>Share a read-only snapshot</h2>
+    <p>Anyone with the link can read the messages and order summaries saved so far, including personal details you typed. They cannot edit your cart or see future turns.</p>
+    <p>Links expire after 24 hours. Creating a new link replaces the old one.</p>
+    <label>Snapshot link <input id="share-url" readonly></label>
+    <p id="share-notice" role="status"></p>
+    <div class="account-actions"><button id="create-share">Create link</button><button id="revoke-share" class="quiet">Revoke link</button><button id="close-share" class="quiet">Close</button></div>
+  </dialog>
+  <dialog id="group-dialog">
+    <h2>Group order invite</h2>
+    <p>Signed-in friends in your city can add dishes from this restaurant for one hour. Your cart budget and both profiles apply. Only you can check out.</p>
+    <label>Invite link <input id="group-url" readonly></label><p id="group-notice" role="status"></p>
+    <div class="account-actions"><button id="make-invite">Create invite</button><button id="end-invite" class="quiet">Close invite</button><button id="group-close" class="quiet">Done</button></div>
+  </dialog>
+  <dialog id="profile-dialog">
+    <form id="profile-form">
+      <h2>Delivery profile</h2>
+      <div class="preferences" id="edit-profile"></div>
+      <p id="profile-error" role="alert"></p>
+      <div class="account-actions"><button type="submit">Save profile</button><button type="button" id="profile-close" class="quiet">Close</button></div>
+    </form>
+  </dialog>
+  <template id="preferences-template">
+    <label>City <select name="city" required></select></label>
+    <label>Diet <select name="diet">
+      <option value="veg">Vegetarian</option><option value="nonveg">Non-vegetarian</option>
+      <option value="jain">Jain</option><option value="eggetarian">Eggetarian</option>
+    </select></label>
+    <label>Allergens (comma-separated) <input name="allergens" placeholder="e.g. peanut, dairy"></label>
+    <label>Default budget (₹) <input name="budget" type="number" min="1" step="1" value="500" required></label>
+    <label>Delivery address <input name="address" maxlength="250" required></label>
+    <details>
+      <summary>Delivery coordinates</summary>
+      <p class="muted fine">Leave both blank to estimate travel from the city center.</p>
+      <label>Latitude <input name="lat" type="number" min="-90" max="90" step="any"></label>
+      <label>Longitude <input name="lng" type="number" min="-180" max="180" step="any"></label>
+    </details>
+  </template>
+</body>
+</html>

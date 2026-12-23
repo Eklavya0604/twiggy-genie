@@ -124,3 +124,35 @@ test('MCP checkout requires a second confirmation above ₹2,000 and rejects exp
   await call(client, 'place_order', { confirmation_id: preview.confirmation_id }, 'INVALID_CONFIRMATION');
   assert.equal((await call(client, 'place_order', { confirmation_id: next.confirmation_id })).order.total, 2058);
 });
+
+test('MCP uses the real injected restaurant safely and fails closed on unlabelled allergens', async t => {
+  const { client, token } = await connect(t);
+  await client.listTools();
+  const menu = await call(client, 'get_menu', { restaurant_id: 'R007' });
+  assert.equal(menu.restaurant.name, 'Dosa Junction 7');
+  assert.ok(!Object.hasOwn(menu.restaurant, 'description'));
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+  const profile = await (await fetch(`${base}/api/profile`, { headers })).json();
+  const { id, ...fields } = profile;
+  const update = await fetch(`${base}/api/profile`, { method: 'PUT', headers, body: JSON.stringify({ ...fields, allergens: ['sesame'] }) });
+  assert.equal(update.status, 200);
+  assert.deepEqual((await call(client, 'get_menu', { restaurant_id: 'R001' })).dishes, []);
+  await call(client, 'add_to_cart', { dish_id: 'D0001' }, 'UNVERIFIED_ALLERGEN');
+});
+
+test('order events push current and terminal status to the owner only', async t => {
+  const { client, token } = await connect(t);
+  const { token: other } = await connect(t);
+  await call(client, 'add_to_cart', { dish_id: 'D0001' });
+  const { confirmation_id } = await call(client, 'preview_order');
+  const { order } = await call(client, 'place_order', { confirmation_id });
+  const url = `${base}/api/orders/${order.id}/events`;
+  assert.equal((await fetch(url, { headers: { Authorization: `Bearer ${other}` } })).status, 404);
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) });
+  assert.match(response.headers.get('content-type'), /text\/event-stream/);
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  assert.match((await reader.read()).value, /PLACED/);
+  time += 100_000;
+  assert.match((await reader.read()).value, /DELIVERED/);
+  assert.equal((await reader.read()).done, true);
+});

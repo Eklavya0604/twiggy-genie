@@ -38,8 +38,8 @@ export const dishFilters = z.strictObject({
   exclude_allergens: allergens.optional(),
   max_price: budget.optional(),
   max_eta: z.number().int().positive().optional(),
-  min_spice: z.number().int().min(1).max(5).optional(),
-  max_spice: z.number().int().min(1).max(5).optional(),
+  min_spice: z.number().int().min(0).max(5).optional(),
+  max_spice: z.number().int().min(0).max(5).optional(),
 });
 export const search = dishFilters.extend({
   name: z.string().trim().min(1).max(100).optional(),

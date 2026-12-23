@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { dishRestriction, getDish, orderableRestaurant, travelMinutes } from './catalogue.js';
+import { dishRestriction, getDish, getMenu, getRestaurant, orderableRestaurant, travelMinutes } from './catalogue.js';
 import { CommerceError } from './errors.js';
 
 const CONFIRMATION_TTL = 5 * 60_000;
@@ -26,6 +26,10 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       dish_id TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99),
       PRIMARY KEY (user_id, dish_id)
     );
+    CREATE TABLE IF NOT EXISTS group_invites (
+      user_id TEXT PRIMARY KEY REFERENCES carts(user_id) ON DELETE CASCADE,
+      restaurant_id TEXT NOT NULL, key_hash TEXT UNIQUE NOT NULL, expires_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS confirmations (
       user_id TEXT PRIMARY KEY REFERENCES users(id), id TEXT NOT NULL,
       expires_at INTEGER NOT NULL, second_confirmation INTEGER NOT NULL
@@ -33,6 +37,20 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
     CREATE TABLE IF NOT EXISTS orders (
       id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
       placed_at INTEGER NOT NULL, cancelled_at INTEGER, receipt TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS conversations (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), title TEXT NOT NULL,
+      updated INTEGER NOT NULL, context TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE INDEX IF NOT EXISTS conversations_by_user ON conversations(user_id, updated DESC);
+    CREATE TABLE IF NOT EXISTS chat_turns (
+      id INTEGER PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id),
+      message TEXT NOT NULL, answer TEXT NOT NULL DEFAULT 'Reply interrupted. Check your cart before retrying.'
+    );
+    CREATE INDEX IF NOT EXISTS turns_by_conversation ON chat_turns(conversation_id, id);
+    CREATE TABLE IF NOT EXISTS shared_chats (
+      conversation_id TEXT PRIMARY KEY REFERENCES conversations(id), key_hash TEXT NOT NULL UNIQUE,
+      snapshot TEXT NOT NULL, expires_at INTEGER NOT NULL
     );
   `);
 
@@ -54,6 +72,12 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
 
   function publicUser(row) {
     return { id: row.id, ...JSON.parse(row.profile) };
+  }
+
+  function conversation(user, id) {
+    const row = get('SELECT id,title,context FROM conversations WHERE user_id=? AND id=?', user.id, id);
+    if (!row) throw new CommerceError(404, 'CHAT_NOT_FOUND', 'Conversation not found.');
+    return row;
   }
 
   function currentUser(id) {
@@ -122,16 +146,36 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
 
   function checkDish(dish, user) {
     const restriction = dishRestriction(dish, user);
+    if (restriction === 'UNVERIFIED_ALLERGEN') {
+      throw new CommerceError(409, restriction, 'The catalogue does not label one of your allergens, so this dish cannot be verified.');
+    }
     if (restriction) {
       throw new CommerceError(409, restriction, 'The dish conflicts with your dietary or allergen profile.');
     }
   }
 
-  function changeCart(user, input, mode) {
+  function groupOwner(key, guest) {
+    const invite = get('SELECT * FROM group_invites WHERE key_hash=? AND expires_at>?', createHash('sha256').update(key).digest('hex'), now());
+    if (!invite) throw new CommerceError(404, 'GROUP_CLOSED', 'This group invite has expired or closed.');
+    const owner = currentUser(invite.user_id);
+    if (owner.city !== guest.city) throw new CommerceError(409, 'GROUP_CITY', 'Your profile must be in the group’s city.');
+    const cart = loadCart(owner);
+    if (cart.restaurant_id !== invite.restaurant_id) throw new CommerceError(409, 'GROUP_CHANGED', 'The host changed restaurants. Request a fresh invite.');
+    orderableRestaurant(cart.restaurant_id, owner);
+    return { owner, cart };
+  }
+
+  function changeCart(user, input, mode, groupKey) {
     return transaction(() => {
       user = currentUser(user.id);
-      const cart = loadCart(user);
       const dish = getDish(input.dish_id);
+      if (groupKey) {
+        checkDish(dish, user);
+        const group = groupOwner(groupKey, user);
+        user = group.owner;
+        input = { dish_id: dish.id, quantity: input.quantity, max_total: group.cart.max_total ?? user.budget };
+      }
+      const cart = loadCart(user);
       const existing = cart.items.find(item => item.id === dish.id);
       const replacing = mode === 'replace' ? cart.items.find(item => item.id === input.replace_dish_id) : null;
       if (mode === 'replace' && (!replacing || replacing.id === dish.id)) {
@@ -144,8 +188,15 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       checkBudget(cart.total - (existing?.subtotal ?? 0) - (replacing?.subtotal ?? 0) + dish.price * quantity, maxTotal);
 
       if (quantity > 0) {
-        orderableRestaurant(dish.restaurant_id, user);
+        const restaurant = orderableRestaurant(dish.restaurant_id, user);
         checkDish(dish, user);
+        checkDish(dish, { diet: input.diet, allergens: input.exclude_allergens ?? [] });
+        if (input.max_eta !== undefined && dish.prep_minutes + travelMinutes(restaurant, user.address) > input.max_eta) {
+          throw new CommerceError(409, 'ETA_LIMIT', 'The dish exceeds the requested delivery time.');
+        }
+        if (dish.spice_level < (input.min_spice ?? 0) || dish.spice_level > (input.max_spice ?? 5)) {
+          throw new CommerceError(409, 'SPICE_LIMIT', 'The dish is outside the requested spice range.');
+        }
         const remaining = cart.items.find(item => item.id !== replacing?.id);
         if (remaining && remaining.restaurant_id !== dish.restaurant_id) {
           throw new CommerceError(409, 'RESTAURANT_MISMATCH', 'A cart can contain dishes from only one restaurant.');
@@ -263,7 +314,85 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       return row ? publicUser(row) : null;
     },
     revokeSession: hash => run('DELETE FROM sessions WHERE token_hash = ?', hash),
+    inviteGroup(user) {
+      const cart = loadCart(user);
+      if (!cart.restaurant_id) throw new CommerceError(409, 'EMPTY_CART', 'Add a dish to your cart to choose the group restaurant first.');
+      const key = randomBytes(32).toString('base64url');
+      run('INSERT OR REPLACE INTO group_invites VALUES(?,?,?,?)', user.id, cart.restaurant_id,
+        createHash('sha256').update(key).digest('hex'), now() + 60 * 60_000);
+      return { key };
+    },
+    closeGroup: user => run('DELETE FROM group_invites WHERE user_id=?', user.id),
+    groupMenu(user, key) {
+      const { owner, cart } = groupOwner(key, user);
+      const menu = getMenu(owner, cart.restaurant_id, {});
+      const remaining = (cart.max_total ?? owner.budget) - cart.total;
+      return { restaurant: menu.restaurant.name, remaining, dishes: menu.dishes.filter(dish => !dishRestriction(dish, user) && dish.price <= remaining) };
+    },
     updateProfile,
+    newConversation(user) {
+      const id = randomUUID();
+      run('INSERT INTO conversations(id,user_id,title,updated) VALUES(?,?,?,?)', id, user.id, 'New chat', now());
+      return { id, title: 'New chat' };
+    },
+    conversations: user => all('SELECT id,title FROM conversations WHERE user_id=? ORDER BY updated DESC,rowid DESC', user.id),
+    transcript(user, id) {
+      const { title } = conversation(user, id);
+      return { id, title, turns: all('SELECT message,answer FROM chat_turns WHERE conversation_id=? ORDER BY id', id) };
+    },
+    shareChat(user, id) {
+      return transaction(() => {
+        const { title } = conversation(user, id);
+        const turns = all('SELECT message,answer FROM chat_turns WHERE conversation_id=? ORDER BY id', id);
+        if (!turns.length) throw new CommerceError(409, 'EMPTY_CHAT', 'Send a message before sharing.');
+        const key = randomBytes(32).toString('base64url');
+        const expiresAt = now() + 24 * 60 * 60_000;
+        run('INSERT OR REPLACE INTO shared_chats VALUES(?,?,?,?)', id, createHash('sha256').update(key).digest('hex'),
+          JSON.stringify({ title, turns }), expiresAt);
+        return { key, expires_at: new Date(expiresAt).toISOString() };
+      });
+    },
+    revokeShare(user, id) {
+      conversation(user, id);
+      run('DELETE FROM shared_chats WHERE conversation_id=?', id);
+    },
+    readShare(key) {
+      const row = get('SELECT snapshot FROM shared_chats WHERE key_hash=? AND expires_at>?', createHash('sha256').update(key).digest('hex'), now());
+      if (!row) throw new CommerceError(404, 'SHARE_NOT_FOUND', 'This link is invalid, expired or revoked.');
+      return JSON.parse(row.snapshot);
+    },
+    usualDish(user, restaurantName = '') {
+      const rows = all(`SELECT json_extract(item.value,'$.id') AS dish_id, count(*) AS order_count
+        FROM orders o, json_each(o.receipt,'$.items') item
+        WHERE o.user_id=? AND o.cancelled_at IS NULL
+        GROUP BY dish_id ORDER BY order_count DESC,max(o.placed_at) DESC,dish_id`, user.id);
+      for (const row of rows) {
+        const dish = getDish(row.dish_id);
+        if (dishRestriction(dish, user)) continue;
+        let restaurant;
+        try { restaurant = getRestaurant(dish.restaurant_id, user); }
+        catch (error) { if (error.code === 'RESTAURANT_NOT_FOUND') continue; throw error; }
+        if (restaurant.is_open && restaurant.name.toLowerCase().includes(restaurantName.toLowerCase())) {
+          return { dish_id: dish.id, name: dish.name, restaurant: restaurant.name, order_count: row.order_count, price: dish.price };
+        }
+      }
+      return null;
+    },
+    beginTurn(user, id, message) {
+      return transaction(() => {
+        const row = conversation(user, id);
+        const recent = all('SELECT message,answer FROM chat_turns WHERE conversation_id=? ORDER BY id DESC LIMIT 4', id).reverse();
+        const turn = run('INSERT INTO chat_turns(conversation_id,message) VALUES(?,?)', id, message);
+        run('UPDATE conversations SET updated=?,title=? WHERE id=?', now(), recent.length ? row.title : message.slice(0, 70), id);
+        return { turnId: turn.lastInsertRowid, context: JSON.parse(row.context), recent };
+      });
+    },
+    finishTurn(id, turnId, answer, context) {
+      transaction(() => {
+        run('UPDATE chat_turns SET answer=? WHERE id=? AND conversation_id=?', answer, turnId, id);
+        run('UPDATE conversations SET context=?,updated=? WHERE id=?', JSON.stringify(context), now(), id);
+      });
+    },
     loadCart: user => transaction(() => loadCart(user)),
     changeCart,
     previewOrder,

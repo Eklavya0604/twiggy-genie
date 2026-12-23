@@ -136,3 +136,22 @@ test('an above-₹2,000 cart requires a second confirmation and cancellation sta
   time += 100_000;
   assert.equal((await request(`/orders/${order.id}`, { token })).status, 'CANCELLED');
 });
+
+test('group guests can add only eligible dishes and cannot use the host preview', async () => {
+  const host = await tokenFor();
+  const guest = await tokenFor({ ...evalProfile, allergens: ['gluten'] });
+  await add(host, 'D0001', 1, 200, 900);
+  const preview = await request('/orders/preview', { token: host, method: 'POST' });
+  const { key } = await request('/cart/group', { token: host, method: 'POST' });
+  const menu = await request(`/group/${key}`, { token: guest });
+  assert.ok(menu.dishes.length);
+  assert.ok(menu.dishes.every(d => !d.allergens.includes('peanut') && !d.allergens.includes('gluten')));
+  await request(`/group/${key}/items`, { token: guest, body: { dish_id: 'D0003' }, status: 409 });
+  await request(`/group/${key}/items`, { token: guest, body: { dish_id: 'D0010' }, status: 409 });
+  await request(`/group/${key}/items`, { token: guest, body: { dish_id: 'D0005' } });
+  await request('/orders', { token: host, body: { confirmation_id: preview.confirmation_id }, status: 409 });
+  assert.equal((await request('/cart', { token: host })).total, 629);
+  assert.equal((await request('/cart', { token: guest })).total, 0);
+  await request('/cart/group', { token: host, method: 'DELETE', status: 204 });
+  await request(`/group/${key}`, { token: guest, status: 404 });
+});

@@ -16,6 +16,7 @@ const dishes = JSON.parse(readFileSync(new URL('../twiggy_genie_v1/dishes.json',
 const restaurants = new Map(rawRestaurants.map(({ id, name, city, cuisine, rating, lat, lng, is_open, open_hours, price_band }) =>
   [id, { id, name, city, cuisine, rating, lat, lng, is_open, open_hours, price_band }]));
 const dishById = new Map(dishes.map(dish => [dish.id, dish]));
+const labelledAllergens = new Set(dishes.flatMap(dish => dish.allergens));
 const menus = Map.groupBy(dishes, dish => dish.restaurant_id);
 
 export function travelMinutes(restaurant, address) {
@@ -39,6 +40,7 @@ function allowsDiet(dish, diet) {
 }
 
 export function dishRestriction(dish, user) {
+  if (user.allergens.some(allergen => !labelledAllergens.has(allergen))) return 'UNVERIFIED_ALLERGEN';
   if (!allowsDiet(dish, user.diet)) return 'DIET_MISMATCH';
   if (dish.allergens.some(allergen => user.allergens.includes(allergen))) return 'ALLERGEN_MATCH';
   return null;
@@ -72,12 +74,11 @@ function menuDishes(restaurant, user, filters) {
   const travel = travelMinutes(restaurant, user.address);
   return (menus.get(restaurant.id) ?? [])
     .filter(dish => !dishRestriction(dish, user)
-      && allowsDiet(dish, filters.diet)
-      && !dish.allergens.some(allergen => filters.exclude_allergens?.includes(allergen))
+      && !dishRestriction(dish, { diet: filters.diet, allergens: filters.exclude_allergens ?? [] })
       && matches(dish.name, filters.dish)
       && dish.price <= (filters.max_price ?? Infinity)
       && dish.prep_minutes + travel <= (filters.max_eta ?? Infinity)
-      && dish.spice_level >= (filters.min_spice ?? 1)
+      && dish.spice_level >= (filters.min_spice ?? 0)
       && dish.spice_level <= (filters.max_spice ?? 5))
     .map(dish => ({ ...dish, eta_minutes: dish.prep_minutes + travel }));
 }

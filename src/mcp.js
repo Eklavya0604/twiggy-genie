@@ -46,6 +46,7 @@ const placeResult = checkout.extend(confirmation).partial().extend({
 });
 
 const changeCartInput = schemas.editItem.extend({
+  ...schemas.dishFilters.pick({ diet: true, exclude_allergens: true, max_eta: true, min_spice: true, max_spice: true }).shape,
   mode: z.enum(['add', 'set', 'replace']).default('add'),
   quantity: schemas.editItem.shape.quantity.optional(),
   replace_dish_id: schemas.dishId.optional(),
@@ -83,18 +84,22 @@ const tools = [
   },
   {
     name: 'add_to_cart',
-    description: 'Add one dish by default. Set mode changes the total quantity (zero removes). Replace mode swaps a cart item atomically; omit quantity to keep the swapped quantity. Pass max_total in rupees to enforce a total budget.',
+    description: 'Add one dish by default. Set mode changes the total quantity (zero removes). Replace mode swaps a cart item atomically; omit quantity to keep the swapped quantity. Pass max_total in rupees and any explicit diet, exclude_allergens, max_eta, min_spice or max_spice constraints.',
     inputSchema: changeCartInput,
     outputSchema: cart,
     run: (store, user, { mode, ...args }) => store.changeCart(user, args, mode),
   },
   {
     name: 'view_cart',
-    description: 'Show your current cart and total in rupees.',
-    inputSchema: empty,
-    outputSchema: cart,
+    description: 'Show your current cart. Optionally include the most frequently ordered eligible dish from your own non-cancelled orders.',
+    inputSchema: z.strictObject({ include_usual: z.boolean().optional(), restaurant: z.string().trim().max(100).optional() }),
+    outputSchema: cart.extend({ usual: z.strictObject({
+      dish_id: schemas.dishId, name: z.string(), restaurant: z.string(), order_count: z.number().int(), price: z.number().int(),
+    }).nullable().optional() }),
     annotations: { readOnlyHint: true },
-    run: (store, user) => store.loadCart(user),
+    run: (store, user, args) => ({
+      ...store.loadCart(user), ...(args.include_usual && { usual: store.usualDish(user, args.restaurant) }),
+    }),
   },
   {
     name: 'preview_order',
@@ -129,6 +134,31 @@ const tools = [
   },
 ];
 
+export function createMcpServer(store, user) {
+  const server = new McpServer({ name: 'twiggy', version: '0.1.0' });
+  for (const { name, run, ...config } of tools) {
+    server.registerTool(name, config, args => {
+      let result;
+      let isError = false;
+      try {
+        result = run(store, user, args);
+      } catch (error) {
+        isError = true;
+        if (error instanceof CommerceError) result = { code: error.code, message: error.message };
+        else {
+          console.error(error);
+          result = { code: 'INTERNAL_ERROR', message: 'Something went wrong.' };
+        }
+      }
+      return {
+        content: [{ type: 'text', text: JSON.stringify(result) }],
+        ...(isError ? { isError } : { structuredContent: result }),
+      };
+    });
+  }
+  return server;
+}
+
 export function mcpHandler(store, allowedOrigins) {
   const origins = new Set(allowedOrigins);
   return async (req, res) => {
@@ -141,29 +171,8 @@ export function mcpHandler(store, allowedOrigins) {
       return res.set('Allow', 'POST').status(405)
         .json({ jsonrpc: '2.0', error: { code: -32000, message: 'This endpoint accepts POST only.' }, id: null });
     }
-
-    const server = new McpServer({ name: 'twiggy', version: '0.1.0' });
+    const server = createMcpServer(store, req.user);
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true, sessionIdGenerator: undefined });
-    for (const { name, run, ...config } of tools) {
-      server.registerTool(name, config, args => {
-        let result;
-        let isError = false;
-        try {
-          result = run(store, req.user, args);
-        } catch (error) {
-          isError = true;
-          if (error instanceof CommerceError) result = { code: error.code, message: error.message };
-          else {
-            console.error(error);
-            result = { code: 'INTERNAL_ERROR', message: 'Something went wrong.' };
-          }
-        }
-        return {
-          content: [{ type: 'text', text: JSON.stringify(result) }],
-          ...(isError ? { isError } : { structuredContent: result }),
-        };
-      });
-    }
     res.on('close', () => server.close().catch(console.error));
     await server.connect(transport);
     await transport.handleRequest(req, res, req.body);
