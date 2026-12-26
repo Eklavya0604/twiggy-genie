@@ -1,6 +1,21 @@
 # Twiggy Genie
 
-Twiggy is a food-ordering service seeded with the supplied catalogue: 120 restaurants and 3,000 dishes across six Indian cities. The local app includes the Commerce API, Streamable HTTP MCP server, and Genie web chat.
+Twiggy is a food-ordering service seeded with the supplied catalogue: 120 restaurants and 3,000 dishes across six Indian cities. It includes the Commerce API, a Streamable HTTP **MCP server** with **OAuth 2.1 (PKCE)**, **Continue with Google**, a **multi-provider LLM fallback chain**, and a modern emerald Bento-glass web UI.
+
+## Live Deployment
+
+- **Web App:** `https://twiggy.adityavaish.dev`
+- **MCP Server (Streamable HTTP):** `https://twiggy.adityavaish.dev/mcp`
+- **OAuth 2.1 Discovery:** `https://twiggy.adityavaish.dev/.well-known/oauth-authorization-server`
+- **Health Check:** `https://twiggy.adityavaish.dev/health`
+- **Client Setup Guide:** see [MCP_SETUP.md](MCP_SETUP.md) (also built into the **Connect an AI agent** dialog).
+
+### Key Features
+- **Multi-provider LLM failover (`src/llm.js`):** Automatically tries `Gemini → Groq → OpenAI → OpenRouter → optional Ollama` and fails over on `429` / errors / timeouts.
+- **OAuth 2.1 + Personal Tokens (`src/oauth.js`):** One-click browser auth for OpenCode / Claude (`opencode mcp auth twiggy`) with dynamic client registration and `S256` PKCE, plus manual Bearer tokens.
+- **Continue with Google (`src/google-auth.js`):** Fast passwordless sign-in that also auto-completes MCP OAuth redirects.
+- **In-chat onboarding & MCP profile tools:** Simple email/password signup (`preferences_set: false`), 4-step in-chat preference wizard, and `get_profile` / `update_profile` MCP tools (10 total tools).
+- **Emerald Bento-glass UI:** Tabbed **Cart / Orders / Account** sidebar, live 5-second order status auto-refresh, printable **HTML Invoice / PDF** (`GET /api/orders/:id/invoice`), and mic voice-command button with live interim transcription.
 
 ## Run locally
 

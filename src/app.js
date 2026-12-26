@@ -169,6 +169,38 @@ export function createApp(store, {
     res.status(result.status === 'PLACED' ? 201 : 200).json(result);
   });
   app.get('/api/orders/:id', (req, res) => res.json(store.trackOrder(req.user, schemas.orderId.parse(req.params.id))));
+  app.get('/api/orders/:id/invoice', (req, res) => {
+    const order = store.trackOrder(req.user, schemas.orderId.parse(req.params.id));
+    const esc = text => String(text).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    const rows = order.items.map(item => `<tr><td>${esc(item.name)}</td><td>${item.quantity}</td><td>₹${item.price}</td><td>₹${item.subtotal}</td></tr>`).join('');
+    res.set('Cache-Control', 'no-store').type('html').send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Invoice · ${esc(order.id.slice(0, 8))} · Twiggy Genie</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="panel invoice">
+    <div class="order-card-head">
+      <div>
+        <p class="eyebrow">TWIGGY GENIE · INVOICE</p>
+        <h1>Order Receipt</h1>
+      </div>
+      <span class="badge${order.status === 'CANCELLED' ? ' cancelled' : order.status === 'DELIVERED' ? ' delivered' : ''}">${esc(order.status.replaceAll('_', ' '))}</span>
+    </div>
+    <p class="muted fine">Order ID: ${esc(order.id)}<br>Placed: ${esc(new Date(order.placed_at).toLocaleString())}<br>Deliver to: ${esc(order.address.label)} (${order.eta_minutes} min ETA)</p>
+    <table class="invoice-table">
+      <thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Subtotal</th></tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr><td colspan="3"><strong>Total (INR)</strong></td><td><strong>₹${order.total}</strong></td></tr></tfoot>
+    </table>
+    <p class="muted fine">Use your browser’s Print button (Ctrl+P) to save as PDF. Simulated demo order — no real payment charged.</p>
+  </main>
+</body>
+</html>`);
+  });
   app.get('/api/orders/:id/events', (req, res) => {
     const id = schemas.orderId.parse(req.params.id);
     const first = store.trackOrder(req.user, id);

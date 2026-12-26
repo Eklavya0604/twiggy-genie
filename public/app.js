@@ -572,6 +572,12 @@ async function loadOrdersPanel() {
       const summary = order.items.map(i => `${i.quantity}× ${i.name}`).join(', ');
       card.append(element('p', summary));
       card.append(element('p', `${order.eta_minutes} min ETA · ${new Date(order.placed_at).toLocaleString()}`, 'muted'));
+      const actions = element('div', '', 'account-actions');
+      const invoice = element('a', 'View invoice', 'quiet invoice-link');
+      invoice.href = `/api/orders/${order.id}/invoice`;
+      invoice.target = '_blank';
+      invoice.rel = 'noopener';
+      actions.append(invoice);
       if (['PLACED', 'ACCEPTED', 'PREPARING'].includes(order.status)) {
         const cancel = element('button', 'Cancel order', 'quiet');
         cancel.type = 'button';
@@ -584,8 +590,9 @@ async function loadOrdersPanel() {
             card.append(element('p', error.message, 'muted'));
           }
         };
-        card.append(cancel);
+        actions.append(cancel);
       }
+      card.append(actions);
       list.append(card);
     }
   } catch (error) {
