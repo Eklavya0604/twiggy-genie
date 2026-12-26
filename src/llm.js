@@ -131,7 +131,7 @@ export function createModelFromEnv(env = process.env) {
     if (name === 'gemini' && env.GEMINI_API_KEY) {
       providers.push({
         name,
-        run: createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || 'gemini-2.5-flash' }),
+        run: createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || 'gemini-3.5-flash-lite' }),
       });
     } else if (name === 'groq' && env.GROQ_API_KEY) {
       providers.push({
@@ -160,7 +160,7 @@ export function createModelFromEnv(env = process.env) {
           name: 'OpenRouter',
           endpoint: 'https://openrouter.ai/api/v1/chat/completions',
           apiKey: env.OPENROUTER_API_KEY,
-          model: env.OPENROUTER_MODEL || 'google/gemini-2.0-flash-001',
+          model: env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free',
         }),
       });
     } else if (name === 'ollama' && env.OLLAMA_URL) {

@@ -66,10 +66,16 @@ export function createApp(store, {
   app.all('/mcp', requireBearer(store, { allowAgent: true }), perAccount(240), mcpHandler(store, mcpAllowedOrigins));
 
   app.post('/api/auth/signup', authLimit, async (req, res) => {
-    const { email, password, profile } = schemas.signup.parse(req.body);
+    const { email, password, profile: inputProfile } = schemas.signup.parse(req.body);
+    const [lat, lng] = cityCenters.Bengaluru;
+    const userProfile = inputProfile ?? {
+      diet: 'veg', allergens: [], city: 'Bengaluru', budget: 500,
+      address: { label: 'Bengaluru city center', lat, lng },
+      preferences_set: false,
+    };
     const passwordHash = await hashPassword(password);
     const session = createSession(now());
-    const user = store.createUser(profile, session, email, passwordHash);
+    const user = store.createUser(userProfile, session, email, passwordHash);
     sendSession(req, res.status(201), session, user);
   });
 

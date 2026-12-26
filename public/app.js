@@ -434,8 +434,8 @@ async function send(message) {
 
 byId('auth-toggle').addEventListener('click', () => {
   signup = !signup;
-  byId('signup-profile').hidden = !signup;
-  for (const field of byId('signup-profile').querySelectorAll('input, select')) field.disabled = !signup;
+  byId('signup-profile').hidden = true;
+  for (const field of byId('signup-profile').querySelectorAll('input, select')) field.disabled = true;
   byId('auth-title').textContent = signup ? 'Create an account' : 'Sign in';
   byId('auth-submit').textContent = signup ? 'Create account' : 'Sign in';
   byId('auth-toggle').textContent = signup ? 'Already have an account? Sign in' : 'Create an account';
@@ -449,7 +449,6 @@ authForm.addEventListener('submit', async event => {
   try {
     const { email, password } = authForm.elements;
     const body = { email: email.value, password: password.value };
-    if (signup) body.profile = readPreferences(authForm);
     await json(signup ? '/auth/signup' : '/auth/login', { body });
     await connect();
     authForm.reset();
@@ -649,6 +648,107 @@ try {
   for (const field of byId('signup-profile').querySelectorAll('input, select')) field.disabled = true;
   byId('demo').hidden = !config.demo_enabled;
   await connect();
+  if (profile && !messages.children.length) {
+    function runPreferenceChatWizard() {
+      const draft = {
+        city: profile.city ?? 'Bengaluru',
+        diet: profile.diet ?? 'veg',
+        allergens: [...(profile.allergens ?? [])],
+        budget: profile.budget ?? 500,
+      };
+      function askStep(question, options, onPick) {
+        const bubble = element('div', '', 'preview');
+        bubble.append(element('p', question));
+        const row = element('div', '', 'account-actions');
+        for (const { label, value, primary } of options) {
+          const btn = element('button', label, primary ? '' : 'quiet');
+          btn.type = 'button';
+          btn.onclick = () => {
+            bubble.remove();
+            append(element('div', label, 'bubble user'));
+            onPick(value);
+          };
+          row.append(btn);
+        }
+        bubble.append(row);
+        append(bubble);
+      }
+      askStep('Step 1/4: Which city are you ordering in?',
+        Object.keys(cities).map(city => ({ label: city, value: city, primary: city === draft.city })),
+        city => {
+          draft.city = city;
+          askStep('Step 2/4: What is your diet preference?', [
+            { label: 'Vegetarian', value: 'veg', primary: draft.diet === 'veg' },
+            { label: 'Non-veg', value: 'nonveg', primary: draft.diet === 'nonveg' },
+            { label: 'Jain', value: 'jain', primary: draft.diet === 'jain' },
+            { label: 'Eggetarian', value: 'eggetarian', primary: draft.diet === 'eggetarian' },
+          ], diet => {
+            draft.diet = diet;
+            askStep('Step 3/4: Any allergens to avoid?', [
+              { label: 'None', value: [], primary: true },
+              { label: 'Peanut', value: ['peanut'] },
+              { label: 'Dairy', value: ['dairy'] },
+              { label: 'Gluten', value: ['gluten'] },
+              { label: 'Soy', value: ['soy'] },
+              { label: 'Tree nut', value: ['tree_nut'] },
+              { label: 'Egg', value: ['egg'] },
+            ], allergens => {
+              draft.allergens = allergens;
+              askStep('Step 4/4: What is your default budget?', [
+                { label: '₹250', value: 250 },
+                { label: '₹350', value: 350 },
+                { label: '₹500', value: 500, primary: true },
+                { label: '₹800', value: 800 },
+                { label: '₹1,200', value: 1200 },
+              ], async budget => {
+                draft.budget = budget;
+                const [lat, lng] = cities[draft.city];
+                try {
+                  profile = await json('/profile', {
+                    method: 'PUT',
+                    body: {
+                      city: draft.city, diet: draft.diet, allergens: draft.allergens, budget: draft.budget,
+                      address: { label: `${draft.city} city center`, lat, lng },
+                    },
+                  });
+                  byId('delivery-city').textContent = `DELIVERING IN ${profile.city.toUpperCase()}`;
+                  renderAccountPanel();
+                  const allergenText = profile.allergens.length ? profile.allergens.join(', ') : 'no allergens';
+                  append(element('div', `Preferences saved! ${profile.city} · ${profile.diet} · ${allergenText} · ₹${profile.budget}. What are you craving?`, 'bubble'));
+                } catch (error) {
+                  append(element('div', error.message || 'Could not save preferences.', 'bubble'));
+                }
+              });
+            });
+          });
+        });
+    }
+
+    const card = element('div', '', 'preview');
+    const isNew = profile.preferences_set === false;
+    card.append(element('p', isNew
+      ? 'Welcome to Twiggy Genie! Before I search menus, let’s set your preferences in chat.'
+      : `Welcome back! Continue with your saved preferences (${profile.city} · ${profile.diet} · ₹${profile.budget}) or set new ones?`));
+    const row = element('div', '', 'account-actions');
+    if (!isNew) {
+      const cont = element('button', 'Continue with saved');
+      cont.type = 'button';
+      cont.onclick = () => {
+        card.remove();
+        append(element('div', `Continuing with ${profile.city} · ${profile.diet} · ₹${profile.budget}. What are you craving?`, 'bubble'));
+      };
+      row.append(cont);
+    }
+    const setBtn = element('button', isNew ? 'Set preferences in chat' : 'Change preferences', isNew ? '' : 'quiet');
+    setBtn.type = 'button';
+    setBtn.onclick = () => {
+      card.remove();
+      runPreferenceChatWizard();
+    };
+    row.append(setBtn);
+    card.append(row);
+    append(card);
+  }
 } catch (error) {
   byId('auth-error').textContent = error.message;
 }

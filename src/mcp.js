@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
-import { getMenu, searchRestaurants } from './catalogue.js';
+import { cityCenters, getMenu, searchRestaurants } from './catalogue.js';
 import { CommerceError } from './errors.js';
 import * as schemas from './schemas.js';
 
@@ -131,6 +131,61 @@ const tools = [
     outputSchema: order,
     annotations: { destructiveHint: true, idempotentHint: true },
     run: (store, user, args) => store.cancelOrder(user, args.order_id),
+  },
+  {
+    name: 'get_profile',
+    description: 'Read the user’s saved city, diet, allergens, budget, address, and whether preferences_set is true. Ask the user to confirm or update preferences if preferences_set is false.',
+    inputSchema: empty,
+    outputSchema: z.strictObject({
+      city: z.enum(schemas.cities),
+      diet: z.enum(['veg', 'jain', 'eggetarian', 'nonveg']),
+      allergens: z.array(z.string()),
+      budget: z.number().int(),
+      address: schemas.address,
+      preferences_set: z.boolean(),
+    }),
+    annotations: { readOnlyHint: true },
+    run: (_store, user) => ({
+      city: user.city, diet: user.diet, allergens: user.allergens,
+      budget: user.budget, address: user.address,
+      preferences_set: user.preferences_set !== false,
+    }),
+  },
+  {
+    name: 'update_profile',
+    description: 'Save or update the user’s city, diet, allergens, budget, or delivery address. Clears incompatible cart items.',
+    inputSchema: z.strictObject({
+      city: z.enum(schemas.cities).optional(),
+      diet: z.enum(['veg', 'jain', 'eggetarian', 'nonveg']).optional(),
+      allergens: z.array(z.string().trim().min(1).max(50)).max(30).optional(),
+      budget: z.number().int().positive().optional(),
+      address: schemas.address.optional(),
+    }),
+    outputSchema: z.strictObject({
+      city: z.enum(schemas.cities),
+      diet: z.enum(['veg', 'jain', 'eggetarian', 'nonveg']),
+      allergens: z.array(z.string()),
+      budget: z.number().int(),
+      address: schemas.address,
+      preferences_set: z.boolean(),
+    }),
+    run: (store, user, args) => {
+      const city = args.city ?? user.city;
+      const [lat, lng] = cityCenters[city];
+      const next = {
+        city,
+        diet: args.diet ?? user.diet,
+        allergens: args.allergens ?? user.allergens,
+        budget: args.budget ?? user.budget,
+        address: args.address ?? (city !== user.city ? { label: `${city} city center`, lat, lng } : user.address),
+        preferences_set: true,
+      };
+      const updated = store.updateProfile(user, next);
+      return {
+        city: updated.city, diet: updated.diet, allergens: updated.allergens,
+        budget: updated.budget, address: updated.address, preferences_set: true,
+      };
+    },
   },
 ];
 

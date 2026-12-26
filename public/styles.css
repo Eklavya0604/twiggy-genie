@@ -64,17 +64,35 @@ main { max-width: 1240px; padding: 1.5rem 1rem; margin: auto; }
 .eyebrow { color: var(--accent); font-size: .72rem; font-weight: 800; letter-spacing: .13em; margin: 0; }
 h1, h2, h3 { margin: .4rem 0 .8rem; color: #10261b; }
 .auth form, .preferences, #profile-form { display: grid; gap: .8rem; }
-.auth > button { margin: .65rem .3rem 0 0; }
+#signup-profile {
+  grid-template-columns: 1fr 1fr; gap: .7rem .75rem;
+  padding-top: .75rem; border-top: 1px solid var(--border);
+}
+#signup-profile label:nth-of-type(5), #signup-profile details { grid-column: 1 / -1; }
+#signup-profile details summary { cursor: pointer; font-size: .84rem; color: var(--muted); }
+.auth-actions { display: flex; flex-direction: column; gap: .5rem; margin-top: .7rem; }
+.auth-actions button { width: 100%; }
+.auth > button { margin: .55rem 0 0; width: 100%; }
+@media (max-width: 520px) { #signup-profile { grid-template-columns: 1fr; } }
 details label { margin: .5rem 0; }
 .suggestions, .account-actions { display: flex; gap: .45rem; flex-wrap: wrap; }
 .suggestions button { font-size: .82rem; padding: .48rem .75rem; }
 .messages {
-  display: flex; flex-direction: column; align-items: flex-start; gap: .7rem; padding: 1rem .2rem;
-  min-height: 18rem; max-height: 55vh; overflow: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; align-items: flex-start; gap: .65rem; padding: 1rem .4rem;
+  min-height: 18rem; max-height: 56vh; overflow: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: #b7d2c1 transparent;
 }
-.bubble, .preview { width: fit-content; max-width: min(100%, 38rem); border-radius: .85rem; padding: .65rem .85rem; line-height: 1.45; }
-.bubble { background: #eff6f1; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #e1ede5; }
-.bubble.user { align-self: flex-end; background: var(--accent); color: #fff; border-color: var(--accent); }
+.bubble, .preview { width: fit-content; max-width: min(100%, 38rem); border-radius: 1rem; padding: .7rem .95rem; line-height: 1.5; font-size: .94rem; }
+.bubble {
+  background: #f4f9f5; white-space: pre-wrap; overflow-wrap: anywhere;
+  border: 1px solid #d7e7dc; border-bottom-left-radius: .3rem;
+  box-shadow: 0 2px 6px #14532d08;
+}
+.bubble.user {
+  align-self: flex-end; background: linear-gradient(135deg, #16a34a, #15803d); color: #fff;
+  border-color: transparent; border-bottom-left-radius: 1rem; border-bottom-right-radius: .3rem;
+  box-shadow: 0 3px 8px #15803d26;
+}
 .preview { border: 1px solid #86efac; background: #f0fdf4; }
 .preview p { margin: .45rem 0; overflow-wrap: anywhere; }
 .fit-checks { margin: .3rem 0 .7rem; padding-left: 1.2rem; color: #166534; font-size: .9rem; }

@@ -27,7 +27,7 @@ export const credentials = z.strictObject({
   email: z.email().max(254).transform(value => value.toLowerCase()),
   password: z.string().min(8).max(128),
 });
-export const signup = credentials.extend({ profile });
+export const signup = credentials.extend({ profile: profile.optional() });
 
 export const restaurantId = z.string().regex(/^R\d{3}$/);
 export const dishId = z.string().regex(/^D\d{4}$/);
