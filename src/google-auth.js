@@ -34,7 +34,7 @@ export function mountGoogleAuth(app, store, now = Date.now) {
       path: '/api/auth/google',
       maxAge: 10 * 60_000,
     });
-    res.cookie('twiggy_google_return', encodeURIComponent(returnTo), {
+    res.cookie('twiggy_google_return', returnTo, {
       httpOnly: true,
       secure: req.secure || process.env.NODE_ENV === 'production',
       sameSite: 'lax',
