@@ -138,6 +138,22 @@ details label { margin: .5rem 0; }
   border: 1px solid #d7e7dc; border-bottom-left-radius: .3rem;
   box-shadow: 0 2px 6px #14532d08;
 }
+.bubble.pick-bubble { display: grid; gap: .45rem; width: 100%; max-width: min(100%, 36rem); }
+.pick-text { margin: 0; font-size: .92rem; }
+.chat-pick-card {
+  display: flex; justify-content: space-between; align-items: center; gap: .75rem;
+  width: 100%; text-align: left; padding: .6rem .8rem;
+  background: #fff; color: #0f291c; border: 1px solid #cfe3d5; border-radius: .75rem;
+  transition: border-color .15s, background .15s, box-shadow .15s;
+}
+.chat-pick-card:hover:not(:disabled) { background: #f0fdf4; border-color: var(--accent); color: #0f291c; box-shadow: 0 4px 12px #14532d14; }
+.pick-info { display: grid; gap: .12rem; min-width: 0; }
+.pick-info strong { font-size: .9rem; color: #0f291c; }
+.pick-info small { font-size: .78rem; color: var(--muted); }
+.pick-cta {
+  flex-shrink: 0; padding: .28rem .68rem; border-radius: 999px;
+  background: var(--accent); color: #fff; font-size: .78rem; font-weight: 700;
+}
 .bubble.user {
   align-self: flex-end; background: linear-gradient(135deg, #16a34a, #15803d); color: #fff;
   border-color: transparent; border-bottom-left-radius: 1rem; border-bottom-right-radius: .3rem;

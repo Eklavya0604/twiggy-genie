@@ -436,6 +436,33 @@ async function watchOrder(id, label) {
   }
 }
 
+function upgradeBulletChoices(bubble) {
+  if (!bubble) return;
+  const raw = bubble.textContent.trim();
+  const lines = raw.split(/\n+/).map(l => l.trim()).filter(Boolean);
+  const items = lines.filter(l => /^[•\-*]\s+/.test(l));
+  if (!items.length) return;
+  bubble.replaceChildren();
+  bubble.classList.add('pick-bubble');
+  for (const line of lines) {
+    if (/^[•\-*]\s+/.test(line)) {
+      const content = line.replace(/^[•\-*]\s+/, '');
+      const [title, ...rest] = content.split(/\s+[—–]\s+/);
+      const cleanName = title.replace(/\s*\([^)]*\)\s*$/, '').trim();
+      const btn = element('button', undefined, 'chat-pick-card');
+      btn.type = 'button';
+      const info = element('div', undefined, 'pick-info');
+      info.append(element('strong', title.trim()));
+      if (rest.length) info.append(element('small', rest.join(' · ')));
+      btn.append(info, element('span', 'Add', 'pick-cta'));
+      btn.onclick = () => send(`Order ${cleanName}`);
+      bubble.append(btn);
+    } else {
+      bubble.append(element('p', line, 'pick-text'));
+    }
+  }
+}
+
 async function send(message) {
   if (busy || loadingChat || !message.trim()) return;
   busy = true;
@@ -535,6 +562,7 @@ async function send(message) {
       trace.firstChild.textContent = `Tool activity (${tools.children.length})`;
       trace.open = false;
     } else trace.remove();
+    upgradeBulletChoices(bubble);
     if (profile) byId('message').focus();
     if (profile && !controller.signal.aborted) await refreshThreads().catch(error => append(element('div', error.message, 'bubble')));
   }
