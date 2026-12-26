@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
 import { createApp } from '../src/app.js';
+import { updateLimits } from '../src/genie-limits.js';
 import { openStore } from '../src/store.js';
 
 async function setup() {
@@ -113,4 +114,18 @@ test('DELETE /api/cart clears items and cart items preserve note and added_by', 
   } finally {
     await ctx.close();
   }
+});
+
+test('Hinglish safety limits parse budget, spice, sweet reset, and allergen exclusions', () => {
+  const spicy = updateLimits({}, 'bhai 300 ke andar kuch teekha, peanut mat dalna, shakahari');
+  assert.equal(spicy.max_total, 300);
+  assert.equal(spicy.min_spice, 4);
+  assert.equal(spicy.diet, 'veg');
+  assert.deepEqual(spicy.exclude_allergens, ['peanut']);
+
+  const sweet = updateLimits(spicy, 'ab kuch meetha dikhao, 200 se kam');
+  assert.equal(sweet.min_spice, undefined);
+  assert.equal(sweet.max_total, 199);
+  assert.equal(sweet.diet, 'veg');
+  assert.deepEqual(sweet.exclude_allergens, ['peanut']);
 });

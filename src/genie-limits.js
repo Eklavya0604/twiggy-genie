@@ -11,11 +11,13 @@ const allergenLabels = {
 };
 const allergenToken = `(?:${Object.values(allergenLabels).join('|')})`;
 const excludedList = new RegExp(
-  `\\b(?:no|without|allergic to|avoid)\\s+(${allergenToken}(?:\\s*(?:,\\s*(?:and\\s+)?|\\s+(?:and|or)\\s+)${allergenToken})*)\\b`,
+  `\\b(?:no|without|bina|allergic to|avoid)\\s+(${allergenToken}(?:\\s*(?:,\\s*(?:and\\s+)?|\\s+(?:and|or|aur)\\s+)${allergenToken})*)\\b`,
   'gi',
 );
+const hinglishExcluded = new RegExp(`\\b(${allergenToken})\\s+(?:mat|nahi|bilkul\\s+mat|bilkul\\s+nahi)\\b`, 'gi');
 const excludedSuffix = new RegExp(`\\b${allergenToken}[ -]+(?:free|allergy)\\b`, 'gi');
 const pricePhrase = /\b(under|below|less than|at most|up to|budget(?: of| is|:)?|within)\s*(?:₹|rs\.?\s*|inr\s*)?\s*(\d+(?:,\d{2,3})*(?:\.\d{1,2})?)\b(?![,.]\d)(?!\s*(?:minutes?|mins?|hours?|hrs?|calories?|grams?|km)\b)/i;
+const hinglishPricePhrase = /(?:₹|rs\.?\s*|inr\s*)?\s*(\d+(?:,\d{2,3})*)\s*(ke andar|se kam|tak)\b/i;
 const etaPhrase = /\b(?:that arrives\s+)?(?:within|in|under|up to|at most)\s*(\d{1,3})\s*(?:minutes?|mins?)\b/i;
 
 function withoutLimitPhrases(text) {
@@ -64,28 +66,33 @@ export function namedOrder(text) {
 export function updateLimits(previous, text) {
   const limits = { ...previous };
   const amount = text.match(pricePhrase);
-  const rupees = amount && Number(amount[2].replaceAll(',', ''));
+  const hinglishAmount = !amount && text.match(hinglishPricePhrase);
+  const rupees = amount ? Number(amount[2].replaceAll(',', ''))
+    : hinglishAmount ? Number(hinglishAmount[1].replaceAll(',', '')) : 0;
   if (rupees && Number.isSafeInteger(Math.floor(rupees))) {
-    const strict = /^(under|below|less than)$/i.test(amount[1]);
+    const strict = amount ? /^(under|below|less than)$/i.test(amount[1]) : /^se kam$/i.test(hinglishAmount[2]);
     limits.max_total = strict ? Math.ceil(rupees) - 1 : Math.floor(rupees);
   }
   const eta = text.match(etaPhrase);
   if (eta && Number(eta[1]) > 0) limits.max_eta = Number(eta[1]);
-  if (/\b(?:less spicy|milder|not spicy)\b/i.test(text)) {
+  if (/\b(?:less spicy|milder|not spicy|kam teekha|feeka)\b/i.test(text)) {
     delete limits.min_spice;
-    if (/\bnot spicy\b/i.test(text)) limits.max_spice = 1;
-  } else if (/\b(?:sweet|desserts?|ice cream|cake|gulab jamun|rasmalai|brownie)\b/i.test(text)) {
+    if (/\b(?:not spicy|feeka)\b/i.test(text)) limits.max_spice = 1;
+  } else if (/\b(?:sweet|meetha|mitha|desserts?|ice cream|cake|gulab jamun|rasmalai|brownie)\b/i.test(text)) {
     delete limits.min_spice;
     delete limits.max_spice;
-  } else if (/\bspicy\b/i.test(text)) {
+  } else if (/\b(?:spicy|teekha|chatpata)\b/i.test(text)) {
     delete limits.max_spice;
     limits.min_spice = 4;
   }
   if (/\bjain\b/i.test(text)) limits.diet = 'jain';
-  else if (limits.diet !== 'jain' && /\b(?:vegetarian|veg)\b/i.test(text)
+  else if (limits.diet !== 'jain' && /\b(?:vegetarian|veg|shakahari)\b/i.test(text)
     && !/\bnon[ -]?(?:vegetarian|veg)\b/i.test(text)) limits.diet = 'veg';
 
-  const excluded = [...text.matchAll(excludedList)].map(match => match[1]).join(', ');
+  const excluded = [
+    ...[...text.matchAll(excludedList)].map(match => match[1]),
+    ...[...text.matchAll(hinglishExcluded)].map(match => match[1]),
+  ].join(', ');
   const extra = Object.entries(allergenLabels).filter(([, pattern]) =>
     new RegExp(`\\b${pattern}\\b`, 'i').test(excluded)
     || new RegExp(`\\b${pattern}[ -]+(?:free|allergy)\\b`, 'i').test(text)).map(([name]) => name);
