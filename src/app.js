@@ -40,6 +40,7 @@ export function createApp(store, {
     message: { code: 'RATE_LIMIT', message: 'Too many requests. Try again in a minute.' },
   }));
   app.use('/api', (req, res, next) => {
+    if (req.method === 'GET' && (req.path === '/auth/google' || req.path === '/auth/google/callback')) return next();
     const site = req.get('sec-fetch-site');
     if (site && !['same-origin', 'none'].includes(site)) return res.status(403).json({ code: 'CROSS_ORIGIN' });
     next();
