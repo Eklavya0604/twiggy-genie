@@ -887,18 +887,18 @@ try {
         bubble.append(row);
         append(bubble);
       }
-      askStep('Step 1/4: Which city are you ordering in?',
+      askStep('Step 1/3: Which city are you ordering in?',
         Object.keys(cities).map(city => ({ label: city, value: city, primary: city === draft.city })),
         city => {
           draft.city = city;
-          askStep('Step 2/4: What is your diet preference?', [
+          askStep('Step 2/3: What is your diet preference?', [
             { label: 'Vegetarian', value: 'veg', primary: draft.diet === 'veg' },
             { label: 'Non-veg', value: 'nonveg', primary: draft.diet === 'nonveg' },
             { label: 'Jain', value: 'jain', primary: draft.diet === 'jain' },
             { label: 'Eggetarian', value: 'eggetarian', primary: draft.diet === 'eggetarian' },
           ], diet => {
             draft.diet = diet;
-            askStep('Step 3/4: Any allergens to avoid?', [
+            askStep('Step 3/3: Any allergens to avoid?', [
               { label: 'None', value: [], primary: true },
               { label: 'Peanut', value: ['peanut'] },
               { label: 'Dairy', value: ['dairy'] },
@@ -906,33 +906,24 @@ try {
               { label: 'Soy', value: ['soy'] },
               { label: 'Tree nut', value: ['tree_nut'] },
               { label: 'Egg', value: ['egg'] },
-            ], allergens => {
+            ], async allergens => {
               draft.allergens = allergens;
-              askStep('Step 4/4: What is your default budget?', [
-                { label: '₹250', value: 250 },
-                { label: '₹350', value: 350 },
-                { label: '₹500', value: 500, primary: true },
-                { label: '₹800', value: 800 },
-                { label: '₹1,200', value: 1200 },
-              ], async budget => {
-                draft.budget = budget;
-                const [lat, lng] = cities[draft.city];
-                try {
-                  profile = await json('/profile', {
-                    method: 'PUT',
-                    body: {
-                      city: draft.city, diet: draft.diet, allergens: draft.allergens, budget: draft.budget,
-                      address: { label: `${draft.city} city center`, lat, lng },
-                    },
-                  });
-                  byId('delivery-city').textContent = `DELIVERING IN ${profile.city.toUpperCase()}`;
-                  renderAccountPanel();
-                  const allergenText = profile.allergens.length ? profile.allergens.join(', ') : 'no allergens';
-                  append(element('div', `Preferences saved! ${profile.city} · ${profile.diet} · ${allergenText} · ₹${profile.budget}. What are you craving?`, 'bubble'));
-                } catch (error) {
-                  append(element('div', error.message || 'Could not save preferences.', 'bubble'));
-                }
-              });
+              const [lat, lng] = cities[draft.city];
+              try {
+                profile = await json('/profile', {
+                  method: 'PUT',
+                  body: {
+                    city: draft.city, diet: draft.diet, allergens: draft.allergens, budget: draft.budget,
+                    address: { label: `${draft.city} city center`, lat, lng },
+                  },
+                });
+                byId('delivery-city').textContent = `DELIVERING IN ${profile.city.toUpperCase()}`;
+                renderAccountPanel();
+                const allergenText = profile.allergens.length ? profile.allergens.join(', ') : 'no allergens';
+                append(element('div', `Preferences saved! ${profile.city} · ${profile.diet} · ${allergenText}. What are you craving?`, 'bubble'));
+              } catch (error) {
+                append(element('div', error.message || 'Could not save preferences.', 'bubble'));
+              }
             });
           });
         });
