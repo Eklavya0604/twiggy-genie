@@ -9,6 +9,7 @@ const authForm = byId('auth-form');
 const profileForm = byId('profile-form');
 sessionStorage.removeItem('twiggy-token');
 let profile;
+let currentCart = { items: [], total: 0, version: 1 };
 let cities;
 let signup = false;
 let busy = false;
@@ -67,7 +68,50 @@ function readPreferences(form) {
     city, diet: fields.get('diet'), budget: Number(fields.get('budget')),
     allergens: fields.get('allergens').split(',').map(value => value.trim()).filter(Boolean),
     address: { label: fields.get('address'), lat: latitude, lng: longitude },
+    ...(profile?.saved_addresses && { saved_addresses: profile.saved_addresses }),
   };
+}
+
+function profilePayload(overrides = {}) {
+  return {
+    city: overrides.city ?? profile.city,
+    diet: overrides.diet ?? profile.diet,
+    allergens: overrides.allergens ?? profile.allergens,
+    budget: overrides.budget ?? profile.budget,
+    address: overrides.address ?? profile.address,
+    ...(overrides.saved_addresses !== undefined
+      ? { saved_addresses: overrides.saved_addresses }
+      : profile.saved_addresses && { saved_addresses: profile.saved_addresses }),
+  };
+}
+
+function detectNearestCity() {
+  if (!profile || !('geolocation' in navigator) || sessionStorage.getItem('twiggy_geo_checked')) return;
+  sessionStorage.setItem('twiggy_geo_checked', '1');
+  navigator.geolocation.getCurrentPosition(async pos => {
+    // Avoid silently wiping a non-empty cart on city change.
+    if (currentCart.items.length) return;
+    const { latitude: lat, longitude: lng } = pos.coords;
+    let nearest = profile.city;
+    let bestDist = Infinity;
+    for (const [city, [cLat, cLng]] of Object.entries(cities)) {
+      const dist = Math.hypot(lat - cLat, lng - cLng);
+      if (dist < bestDist) { bestDist = dist; nearest = city; }
+    }
+    if (nearest === profile.city) return;
+    try {
+      const updated = await json('/profile', {
+        method: 'PUT',
+        body: profilePayload({
+          city: nearest,
+          address: { label: `${nearest} city center`, lat: cities[nearest][0], lng: cities[nearest][1] },
+        }),
+      });
+      showAccount(updated);
+      renderAccountPanel();
+      loadExplore(byId('explore-search')?.value ?? '');
+    } catch { /* keep saved preference if update fails */ }
+  }, () => { /* user declined location permission */ }, { timeout: 8000 });
 }
 
 function showAccount(nextProfile) {
@@ -76,6 +120,8 @@ function showAccount(nextProfile) {
   byId('workspace').hidden = !profile;
   byId('account-actions').hidden = !profile;
   byId('delivery-city').textContent = profile ? `DELIVERING IN ${profile.city.toUpperCase()}` : '';
+  const avatar = document.querySelector('.pf-avatar');
+  if (avatar && profile?.city) avatar.textContent = profile.city[0].toUpperCase();
 }
 
 function clearPreview() {
@@ -205,20 +251,82 @@ byId('revoke-share').addEventListener('click', async () => {
   } catch (error) { byId('share-notice').textContent = error.message; }
 });
 
+async function setDishQty(dishId, quantity) {
+  const cart = await json('/cart/items', { method: 'PUT', body: { dish_id: dishId, quantity } });
+  renderCart(cart);
+  return cart;
+}
+
+function makeQtyControl(dishId, initialQty, onChange) {
+  const wrap = element('div', undefined, 'qty-ctrl');
+  let qty = initialQty;
+  const render = () => {
+    wrap.replaceChildren();
+    if (qty <= 0) {
+      const add = element('button', '+ Add', 'qty-add');
+      add.type = 'button';
+      add.onclick = async () => {
+        add.disabled = true;
+        try {
+          const cart = await setDishQty(dishId, 1);
+          qty = cart.items.find(i => i.id === dishId)?.quantity ?? 0;
+          render();
+          onChange?.(cart);
+        } catch (error) {
+          add.disabled = false;
+          append(element('p', error.message, 'muted'));
+        }
+      };
+      wrap.append(add);
+      return;
+    }
+    const minus = element('button', '−', 'quiet qty-btn');
+    minus.type = 'button';
+    minus.setAttribute('aria-label', 'Decrease quantity');
+    const count = element('span', String(qty), 'qty-num');
+    const plus = element('button', '+', 'qty-btn');
+    plus.type = 'button';
+    plus.setAttribute('aria-label', 'Increase quantity');
+    const update = async next => {
+      minus.disabled = true;
+      plus.disabled = true;
+      try {
+        const cart = await setDishQty(dishId, next);
+        qty = cart.items.find(i => i.id === dishId)?.quantity ?? 0;
+        render();
+        onChange?.(cart);
+      } catch (error) {
+        minus.disabled = false;
+        plus.disabled = false;
+        append(element('p', error.message, 'muted'));
+      }
+    };
+    minus.onclick = () => update(qty - 1);
+    plus.onclick = () => update(qty + 1);
+    wrap.append(minus, count, plus);
+  };
+  render();
+  return wrap;
+}
+
 function renderCart(cart) {
+  currentCart = cart;
   const lines = byId('cart-lines');
   lines.replaceChildren();
   if (!cart.items.length) {
     lines.append(element('p', 'Your cart is empty. Ask Genie to find something for you.', 'muted'));
     return;
   }
-  const addLine = (name, amount, total = false) => {
-    const line = element('div', undefined, total ? 'line total' : 'line');
-    line.append(element('span', name), element('span', money(amount)));
+  for (const item of cart.items) {
+    const line = element('div', undefined, 'line cart-line');
+    const nameWrap = element('div', undefined, 'cart-item-info');
+    nameWrap.append(element('span', item.name), element('small', money(item.subtotal), 'muted'));
+    line.append(nameWrap, makeQtyControl(item.id, item.quantity));
     lines.append(line);
-  };
-  for (const item of cart.items) addLine(`${item.quantity} × ${item.name}`, item.subtotal);
-  addLine('Total', cart.total, true);
+  }
+  const total = element('div', undefined, 'line total');
+  total.append(element('span', 'Total'), element('span', money(cart.total)));
+  lines.append(total);
 }
 
 function append(node) {
@@ -451,34 +559,10 @@ authForm.addEventListener('submit', async event => {
     const body = { email: email.value, password: password.value };
     await json(signup ? '/auth/signup' : '/auth/login', { body });
     await connect();
-  if (profile) {
-    document.querySelector('[data-tab="explore"]')?.click();
-    if ('geolocation' in navigator && !sessionStorage.getItem('twiggy_geo_checked')) {
-      sessionStorage.setItem('twiggy_geo_checked', '1');
-      navigator.geolocation.getCurrentPosition(async pos => {
-        const { latitude: lat, longitude: lng } = pos.coords;
-        let nearest = profile.city;
-        let bestDist = Infinity;
-        for (const [city, [cLat, cLng]] of Object.entries(cities)) {
-          const dist = Math.hypot(lat - cLat, lng - cLng);
-          if (dist < bestDist) { bestDist = dist; nearest = city; }
-        }
-        try {
-          profile = await json('/profile', {
-            method: 'PUT',
-            body: {
-              ...profile,
-              city: nearest,
-              address: { label: `${nearest} city center`, lat: cities[nearest][0], lng: cities[nearest][1] },
-            },
-          });
-          byId('delivery-city').textContent = `DELIVERING IN ${profile.city.toUpperCase()}`;
-          renderAccountPanel();
-          loadExplore(byId('explore-search')?.value ?? '');
-        } catch { /* ignore if profile update fails */ }
-      }, () => { /* user declined location permission */ }, { timeout: 8000 });
+    if (profile) {
+      document.querySelector('[data-tab="explore"]')?.click();
+      detectNearestCity();
     }
-  }
     authForm.reset();
   } catch (error) {
     byId('auth-error').textContent = error.message;
@@ -491,34 +575,10 @@ byId('demo').addEventListener('click', async event => {
   try {
     await json('/eval/token', { body: { city: 'Bengaluru', diet: 'veg', budget: 500, allergens: ['peanut'] } });
     await connect();
-  if (profile) {
-    document.querySelector('[data-tab="explore"]')?.click();
-    if ('geolocation' in navigator && !sessionStorage.getItem('twiggy_geo_checked')) {
-      sessionStorage.setItem('twiggy_geo_checked', '1');
-      navigator.geolocation.getCurrentPosition(async pos => {
-        const { latitude: lat, longitude: lng } = pos.coords;
-        let nearest = profile.city;
-        let bestDist = Infinity;
-        for (const [city, [cLat, cLng]] of Object.entries(cities)) {
-          const dist = Math.hypot(lat - cLat, lng - cLng);
-          if (dist < bestDist) { bestDist = dist; nearest = city; }
-        }
-        try {
-          profile = await json('/profile', {
-            method: 'PUT',
-            body: {
-              ...profile,
-              city: nearest,
-              address: { label: `${nearest} city center`, lat: cities[nearest][0], lng: cities[nearest][1] },
-            },
-          });
-          byId('delivery-city').textContent = `DELIVERING IN ${profile.city.toUpperCase()}`;
-          renderAccountPanel();
-          loadExplore(byId('explore-search')?.value ?? '');
-        } catch { /* ignore if profile update fails */ }
-      }, () => { /* user declined location permission */ }, { timeout: 8000 });
+    if (profile) {
+      document.querySelector('[data-tab="explore"]')?.click();
+      detectNearestCity();
     }
-  }
   } catch (error) {
     byId('auth-error').textContent = error.message;
   } finally {
@@ -745,25 +805,8 @@ async function loadRestaurantMenu(id) {
       const dot = dish.veg_type === 'veg' ? '🟢' : dish.veg_type === 'egg' ? '🟡' : '🔴';
       info.append(element('strong', `${dot} ${dish.name}`));
       info.append(element('small', `₹${dish.price} · ${dish.eta_minutes} min · Spice ${dish.spice_level}/5`));
-      let qty = 0;
-      const add = element('button', '+ Add');
-      add.type = 'button';
-      add.onclick = async () => {
-        add.disabled = true;
-        try {
-          const cart = await json('/cart/items', { body: { dish_id: dish.id, quantity: 1 } });
-          renderCart(cart);
-          const item = cart.items.find(i => i.id === dish.id);
-          qty = item?.quantity ?? qty + 1;
-          add.textContent = String(qty);
-        } catch (error) {
-          add.textContent = qty ? String(qty) : '+ Add';
-          append(element('p', error.message, 'muted'));
-        } finally {
-          add.disabled = false;
-        }
-      };
-      row.append(info, add);
+      const qty = currentCart.items.find(i => i.id === dish.id)?.quantity ?? 0;
+      row.append(info, makeQtyControl(dish.id, qty));
       list.append(row);
     }
   } catch (error) {
@@ -885,7 +928,7 @@ function renderSavedAddresses() {
     delBtn.onclick = async () => {
       const next = saved.filter((_, i) => i !== index);
       try {
-        profile = await json('/profile', { method: 'PUT', body: { ...profile, saved_addresses: next } });
+        profile = await json('/profile', { method: 'PUT', body: profilePayload({ saved_addresses: next }) });
         renderSavedAddresses();
       } catch (error) {
         byId('profile-error').textContent = error.message;
@@ -913,7 +956,7 @@ byId('add-address-btn')?.addEventListener('click', async () => {
   };
   const next = [...(profile?.saved_addresses ?? []), entry];
   try {
-    profile = await json('/profile', { method: 'PUT', body: { ...profile, saved_addresses: next } });
+    profile = await json('/profile', { method: 'PUT', body: profilePayload({ saved_addresses: next }) });
     byId('addr-label').value = '';
     byId('addr-recipient').value = '';
     byId('addr-phone').value = '';
@@ -939,31 +982,7 @@ try {
   await connect();
   if (profile) {
     document.querySelector('[data-tab="explore"]')?.click();
-    if ('geolocation' in navigator && !sessionStorage.getItem('twiggy_geo_checked')) {
-      sessionStorage.setItem('twiggy_geo_checked', '1');
-      navigator.geolocation.getCurrentPosition(async pos => {
-        const { latitude: lat, longitude: lng } = pos.coords;
-        let nearest = profile.city;
-        let bestDist = Infinity;
-        for (const [city, [cLat, cLng]] of Object.entries(cities)) {
-          const dist = Math.hypot(lat - cLat, lng - cLng);
-          if (dist < bestDist) { bestDist = dist; nearest = city; }
-        }
-        try {
-          profile = await json('/profile', {
-            method: 'PUT',
-            body: {
-              ...profile,
-              city: nearest,
-              address: { label: `${nearest} city center`, lat: cities[nearest][0], lng: cities[nearest][1] },
-            },
-          });
-          byId('delivery-city').textContent = `DELIVERING IN ${profile.city.toUpperCase()}`;
-          renderAccountPanel();
-          loadExplore(byId('explore-search')?.value ?? '');
-        } catch { /* ignore if profile update fails */ }
-      }, () => { /* user declined location permission */ }, { timeout: 8000 });
-    }
+    detectNearestCity();
   }
   if (profile && !messages.children.length) {
     function runPreferenceChatWizard() {
