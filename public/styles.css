@@ -47,7 +47,7 @@ label { display: grid; gap: .3rem; font-size: .88rem; font-weight: 500; }
 }
 .brand { display: flex; align-items: center; gap: .65rem; font-size: 1.25rem; font-weight: 800; letter-spacing: -.02em; }
 .brand div span { color: var(--accent); }
-.brand-logo { width: 2.2rem; height: 2.2rem; border-radius: .6rem; object-fit: contain; display: block; }
+.brand-logo { height: 2.3rem; width: auto; display: block; }
 .mark {
   display: grid; place-items: center; width: 2.2rem; height: 2.2rem;
   background: linear-gradient(135deg, #16a34a, #15803d); color: #fff; border-radius: .7rem;
