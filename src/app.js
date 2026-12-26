@@ -148,11 +148,12 @@ export function createApp(store, {
   });
 
   app.get('/api/cart', (req, res) => res.json(store.loadCart(req.user)));
+  app.delete('/api/cart', (req, res) => res.json(store.clearCart(req.user)));
   app.post('/api/cart/group', (req, res) => res.json(store.inviteGroup(req.user)));
   app.delete('/api/cart/group', (req, res) => { store.closeGroup(req.user); res.sendStatus(204); });
   app.get('/api/group', (req, res) => res.json(store.groupMenu(req.user, schemas.capability.parse(req.get('X-Twiggy-Group')))));
   app.post('/api/group/items', (req, res) => {
-    const input = schemas.addItem.pick({ dish_id: true, quantity: true }).parse(req.body);
+    const input = schemas.addItem.pick({ dish_id: true, quantity: true, note: true }).parse(req.body);
     store.changeCart(req.user, input, 'add', schemas.capability.parse(req.get('X-Twiggy-Group')));
     res.json({ added: input.quantity, dish_id: input.dish_id });
   });

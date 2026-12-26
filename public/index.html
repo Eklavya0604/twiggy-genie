@@ -105,14 +105,20 @@
           <div id="explore-list" aria-live="polite"><p class="muted fine">Loading restaurants…</p></div>
         </div>
         <div id="tab-cart">
-          <p class="eyebrow">LIVE CART</p>
-          <h2 id="cart-title">Your order</h2>
+          <div class="order-card-head">
+            <div>
+              <p class="eyebrow">LIVE CART</p>
+              <h2 id="cart-title">Your order</h2>
+            </div>
+            <button type="button" id="clear-cart-btn" class="quiet" hidden>Clear cart</button>
+          </div>
           <div id="cart-lines" aria-live="polite"></div>
           <button type="button" id="group-invite" class="quiet">Invite friends to add dishes</button>
           <section id="group-panel" hidden>
             <h3>Group order</h3>
             <p id="group-info"></p>
             <label>Dish to contribute <select id="group-dish"></select></label>
+            <label>Note / customization (optional) <input id="group-note" maxlength="160" placeholder="e.g. less spicy, extra chutney"></label>
             <button id="group-add" type="button">Add one to group</button>
           </section>
         </div>

@@ -63,6 +63,7 @@ export const addItem = z.strictObject({
   quantity: z.number().int().min(1).max(99).default(1),
   max_total: budget.optional(),
   expected_version: z.number().int().positive().optional(),
+  note: z.string().trim().max(160).optional(),
 });
 export const editItem = addItem.extend({ quantity: z.number().int().min(0).max(99) });
 export const place = z.strictObject({

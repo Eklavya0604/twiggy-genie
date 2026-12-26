@@ -201,10 +201,22 @@ byId('group-add').addEventListener('click', async () => {
   byId('group-add').disabled = true;
   try {
     const name = byId('group-dish').selectedOptions[0].text;
-    await json('/group/items', { body: { dish_id: byId('group-dish').value } });
+    const note = byId('group-note')?.value.trim();
+    await json('/group/items', { body: { dish_id: byId('group-dish').value, ...(note && { note }) } });
+    if (byId('group-note')) byId('group-note').value = '';
     await loadGroup();
     byId('group-info').textContent = `Added ${name}. ${byId('group-info').textContent}`;
   } catch (error) { await loadGroup(); byId('group-info').textContent = error.message; }
+});
+byId('clear-cart-btn')?.addEventListener('click', async () => {
+  byId('clear-cart-btn').disabled = true;
+  try {
+    renderCart(await json('/cart', { method: 'DELETE' }));
+  } catch (error) {
+    append(element('p', error.message, 'muted'));
+  } finally {
+    byId('clear-cart-btn').disabled = false;
+  }
 });
 byId('group-invite').addEventListener('click', () => {
   byId('group-url').value = '';
@@ -329,6 +341,8 @@ function renderCart(cart) {
     if (summary) summary.textContent = `${count} item${count === 1 ? '' : 's'} · ${money(cart.total)}`;
   }
   const lines = byId('cart-lines');
+  const clearBtn = byId('clear-cart-btn');
+  if (clearBtn) clearBtn.hidden = !cart.items.length;
   lines.replaceChildren();
   if (!cart.items.length) {
     lines.append(element('p', 'Your cart is empty. Ask Genie to find something for you.', 'muted'));
@@ -337,7 +351,9 @@ function renderCart(cart) {
   for (const item of cart.items) {
     const line = element('div', undefined, 'line cart-line');
     const nameWrap = element('div', undefined, 'cart-item-info');
-    nameWrap.append(element('span', item.name), element('small', money(item.subtotal), 'muted'));
+    nameWrap.append(element('span', item.name));
+    const meta = [money(item.subtotal), item.added_by && item.added_by !== 'You' ? `by ${item.added_by}` : '', item.note].filter(Boolean).join(' · ');
+    nameWrap.append(element('small', meta, 'muted'));
     line.append(nameWrap, makeQtyControl(item.id, item.quantity));
     lines.append(line);
   }
@@ -409,7 +425,13 @@ function showPreview(data) {
   confirmButton = element('button', data.reconfirm ? 'Yes, confirm again' : 'Yes, confirm');
   confirmButton.type = 'button';
   confirmButton.disabled = busy;
-  confirmButton.addEventListener('click', () => send('yes'));
+  let sent = false;
+  confirmButton.addEventListener('click', () => {
+    if (sent) return;
+    sent = true;
+    confirmButton.disabled = true;
+    send('yes');
+  });
   card.append(confirmButton);
   append(card);
   renderCart(data);

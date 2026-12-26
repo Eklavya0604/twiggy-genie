@@ -23,7 +23,12 @@ const dish = z.strictObject({
 });
 const cart = z.strictObject({
   restaurant_id: schemas.restaurantId.nullable(),
-  items: z.array(dish.extend({ quantity: z.number().int(), subtotal: z.number().int() })),
+  items: z.array(dish.extend({
+    quantity: z.number().int(),
+    subtotal: z.number().int(),
+    added_by: z.string().optional(),
+    note: z.string().optional(),
+  })),
   total: z.number().int(),
   max_total: z.number().int().nullable(),
   currency: z.literal('INR'),

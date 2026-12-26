@@ -94,3 +94,23 @@ test('PUT /api/profile persists saved_addresses cleanly and rejects unknown id k
     await ctx.close();
   }
 });
+
+test('DELETE /api/cart clears items and cart items preserve note and added_by', async () => {
+  const ctx = await setup();
+  try {
+    const added = await ctx.req('/cart/items', {
+      method: 'POST', token: ctx.token,
+      body: { dish_id: 'D0001', quantity: 1, note: 'less oil' },
+    });
+    assert.equal(added.status, 200);
+    assert.equal(added.data.items[0].note, 'less oil');
+    assert.equal(added.data.items[0].added_by, 'You');
+
+    const cleared = await ctx.req('/cart', { method: 'DELETE', token: ctx.token });
+    assert.equal(cleared.status, 200);
+    assert.equal(cleared.data.items.length, 0);
+    assert.equal(cleared.data.total, 0);
+  } finally {
+    await ctx.close();
+  }
+});

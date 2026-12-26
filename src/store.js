@@ -74,6 +74,12 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
   if (!hasColumn('orders', 'idempotency_key')) {
     db.exec('ALTER TABLE orders ADD COLUMN idempotency_key TEXT');
   }
+  if (!hasColumn('cart_items', 'added_by')) {
+    db.exec('ALTER TABLE cart_items ADD COLUMN added_by TEXT');
+  }
+  if (!hasColumn('cart_items', 'note')) {
+    db.exec('ALTER TABLE cart_items ADD COLUMN note TEXT');
+  }
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS orders_idempotency ON orders(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL');
 
   // Prune expired ephemeral rows on startup.
@@ -135,13 +141,19 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
   }
 
   function cartRows(userId) {
-    return all('SELECT dish_id, quantity FROM cart_items WHERE user_id = ? ORDER BY dish_id', userId);
+    return all('SELECT dish_id, quantity, added_by, note FROM cart_items WHERE user_id = ? ORDER BY dish_id', userId);
   }
 
   function loadCart(user) {
     const items = cartRows(user.id).map(row => {
       const dish = getDish(row.dish_id);
-      return { ...dish, quantity: row.quantity, subtotal: dish.price * row.quantity };
+      return {
+        ...dish,
+        quantity: row.quantity,
+        subtotal: dish.price * row.quantity,
+        ...(row.added_by && { added_by: row.added_by }),
+        ...(row.note && { note: row.note }),
+      };
     });
     const restaurantId = items[0]?.restaurant_id ?? null;
     const total = items.reduce((sum, item) => sum + item.subtotal, 0);
@@ -199,13 +211,16 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
 
   function changeCart(user, input, mode, groupKey) {
     return transaction(() => {
-      user = currentUser(user.id);
+      const actor = currentUser(user.id);
+      const actorEmail = get('SELECT email FROM users WHERE id = ?', user.id)?.email ?? null;
+      user = actor;
       const dish = getDish(input.dish_id);
+      let addedBy = groupKey ? (actorEmail?.split('@')[0] || 'Friend') : 'You';
       if (groupKey) {
         checkDish(dish, user);
         const group = groupOwner(groupKey, user);
         user = group.owner;
-        input = { dish_id: dish.id, quantity: input.quantity, max_total: group.cart.max_total ?? user.budget };
+        input = { dish_id: dish.id, quantity: input.quantity, max_total: group.cart.max_total ?? user.budget, note: input.note };
       }
       const cart = loadCart(user);
       if (input.expected_version !== undefined && cart.version !== input.expected_version) {
@@ -240,8 +255,10 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
         if (replacing) run('DELETE FROM cart_items WHERE user_id = ? AND dish_id = ?', user.id, replacing.id);
         run(`INSERT INTO carts (user_id, max_total, version) VALUES (?, ?, 1) ON CONFLICT(user_id)
           DO UPDATE SET max_total = excluded.max_total, version = carts.version + 1`, user.id, maxTotal);
-        run(`INSERT INTO cart_items VALUES (?, ?, ?) ON CONFLICT(user_id, dish_id)
-          DO UPDATE SET quantity = excluded.quantity`, user.id, dish.id, quantity);
+        run(`INSERT INTO cart_items (user_id, dish_id, quantity, added_by, note) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, dish_id)
+          DO UPDATE SET quantity = excluded.quantity,
+            added_by = COALESCE(excluded.added_by, cart_items.added_by),
+            note = COALESCE(excluded.note, cart_items.note)`, user.id, dish.id, quantity, addedBy, input.note ?? null);
       } else {
         run('DELETE FROM cart_items WHERE user_id = ? AND dish_id = ?', user.id, dish.id);
         if (cartRows(user.id).length) run('UPDATE carts SET max_total = ?, version = version + 1 WHERE user_id = ?', maxTotal, user.id);
