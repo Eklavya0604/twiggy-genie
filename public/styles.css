@@ -199,6 +199,20 @@ details label { margin: .5rem 0; }
 .city-banner .city-icon { font-size: 1.6rem; line-height: 1; }
 .city-banner strong { display: block; font-size: 1rem; }
 .city-banner small { color: #dcfce7; font-size: .78rem; }
+.offline-banner {
+  position: sticky; top: 3.9rem; z-index: 25;
+  padding: .55rem 1rem; text-align: center;
+  background: #fef2f2; color: #991b1b; border-bottom: 1px solid #fecaca;
+  font-size: .85rem; font-weight: 600;
+}
+.filter-chips { display: flex; gap: .4rem; flex-wrap: wrap; margin-bottom: .75rem; }
+.filter-chip {
+  padding: .34rem .72rem; font-size: .8rem; font-weight: 600; border-radius: 999px;
+  background: #fff; color: #1f3b2b; border: 1px solid var(--border);
+}
+.filter-chip:hover:not(:disabled) { background: #f0fdf4; border-color: var(--accent); color: #14532d; }
+.filter-chip.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.mobile-cart-bar { display: none; }
 #explore-search { margin-bottom: .65rem; font-size: .88rem; }
 .rest-card { border: 1px solid var(--border); border-radius: .85rem; padding: .7rem .8rem; background: #fafdfb; cursor: pointer; transition: border-color .15s, background .15s, box-shadow .15s; text-align: left; width: 100%; color: #0f291c; }
 .rest-card:hover:not(:disabled) { border-color: var(--accent); background: #f0fdf4; color: #0f291c; box-shadow: 0 6px 14px #14532d14; }
@@ -331,7 +345,7 @@ dialog::backdrop { background: #0f291c66; }
   .brand-logo { height: 1.85rem; }
   .account-actions { width: 100%; display: flex; flex-wrap: wrap; gap: .35rem; }
   .account-actions button { flex: 1 1 auto; min-height: var(--touch-min); padding: .5rem .65rem; font-size: .82rem; }
-  main { padding: .75rem .65rem calc(5.2rem + env(safe-area-inset-bottom, 0px)); }
+  main { padding: .75rem .65rem calc(8.2rem + env(safe-area-inset-bottom, 0px)); }
   .panel { padding: .9rem; border-radius: 1rem; }
   .workspace { grid-template-columns: minmax(0, 1fr); gap: .8rem; padding-top: .75rem; }
   .welcome { grid-template-columns: minmax(0, 1fr); gap: .8rem; padding-top: .75rem; }
@@ -354,5 +368,15 @@ dialog::backdrop { background: #0f291c66; }
   .composer button[type="submit"], #dictate { min-height: var(--touch-min); min-width: var(--touch-min); padding: .55rem .85rem; }
   #explore-list { grid-template-columns: 1fr; max-height: 58dvh; }
   .genie-fab { right: .75rem; bottom: calc(.75rem + env(safe-area-inset-bottom, 0px)); min-height: var(--touch-min); }
+  .mobile-cart-bar {
+    position: fixed; left: .75rem; right: .75rem; bottom: calc(4rem + env(safe-area-inset-bottom, 0px)); z-index: 28;
+    display: flex; justify-content: space-between; align-items: center;
+    min-height: var(--touch-min); padding: .68rem 1rem; border-radius: .9rem;
+    background: #0f291c; color: #fff; font-weight: 700; font-size: .9rem;
+    box-shadow: 0 12px 26px #0f291c40;
+  }
+  .filter-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: .25rem; scrollbar-width: none; }
+  .filter-chips::-webkit-scrollbar { display: none; }
+  .filter-chip { flex: 0 0 auto; white-space: nowrap; min-height: 36px; }
   dialog { width: calc(100vw - 1.25rem); max-height: 92dvh; overflow: auto; padding: 1.1rem; }
 }

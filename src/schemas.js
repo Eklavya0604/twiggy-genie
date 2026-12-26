@@ -62,6 +62,10 @@ export const addItem = z.strictObject({
   dish_id: dishId,
   quantity: z.number().int().min(1).max(99).default(1),
   max_total: budget.optional(),
+  expected_version: z.number().int().positive().optional(),
 });
 export const editItem = addItem.extend({ quantity: z.number().int().min(0).max(99) });
-export const place = z.strictObject({ confirmation_id: z.uuid() });
+export const place = z.strictObject({
+  confirmation_id: z.uuid(),
+  idempotency_key: z.string().trim().min(1).max(128).optional(),
+});

@@ -165,7 +165,8 @@ export function createApp(store, {
   app.post('/api/orders/preview', (req, res) => res.json(store.previewOrder(req.user)));
   app.get('/api/orders', (req, res) => res.json({ orders: store.listOrders(req.user) }));
   app.post('/api/orders', (req, res) => {
-    const result = store.placeOrder(req.user, schemas.place.parse(req.body).confirmation_id);
+    const { confirmation_id, idempotency_key } = schemas.place.parse(req.body);
+    const result = store.placeOrder(req.user, confirmation_id, idempotency_key ?? req.get('Idempotency-Key') ?? null);
     res.status(result.status === 'PLACED' ? 201 : 200).json(result);
   });
   app.get('/api/orders/:id', (req, res) => res.json(store.trackOrder(req.user, schemas.orderId.parse(req.params.id))));

@@ -21,6 +21,7 @@
       <button id="logout" class="quiet">Sign out</button>
     </div>
   </header>
+  <div id="offline-banner" class="offline-banner" role="alert" hidden>You’re offline — live updates and ordering are paused until you reconnect.</div>
   <main>
     <section id="welcome" class="welcome">
       <div class="hero-plates" aria-hidden="true">
@@ -88,9 +89,19 @@
           <button type="button" class="side-tab" role="tab" data-tab="account" aria-selected="false">Account</button>
         </div>
         <div id="tab-explore" hidden>
+          <div id="explore-city-banner" class="city-banner"></div>
           <p class="eyebrow">BROWSE RESTAURANTS</p>
           <h2>Explore menus</h2>
           <input id="explore-search" type="search" placeholder="Search restaurant or cuisine…">
+          <div class="filter-chips" role="group" aria-label="Menu filters">
+            <button type="button" class="filter-chip active" data-filter="all">All</button>
+            <button type="button" class="filter-chip" data-filter="veg">Pure Veg</button>
+            <button type="button" class="filter-chip" data-filter="jain">Jain</button>
+            <button type="button" class="filter-chip" data-filter="spicy">Spicy 4+</button>
+            <button type="button" class="filter-chip" data-filter="budget">Under ₹200</button>
+            <button type="button" class="filter-chip" data-filter="fast">&lt; 25 min</button>
+            <button type="button" class="filter-chip" data-filter="top">Rating 4+</button>
+          </div>
           <div id="explore-list" aria-live="polite"><p class="muted fine">Loading restaurants…</p></div>
         </div>
         <div id="tab-cart">
@@ -127,6 +138,10 @@
       </aside>
     </section>
   </main>
+  <button type="button" id="mobile-cart-bar" class="mobile-cart-bar" hidden>
+    <span id="mobile-cart-summary">0 items</span>
+    <span>View Cart →</span>
+  </button>
   <button type="button" id="genie-fab" class="genie-fab" title="Chat with Twiggy Genie">
     <span aria-hidden="true">✨</span>
     <span>Finish your craving · Ask Genie</span>

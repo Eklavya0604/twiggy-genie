@@ -93,6 +93,16 @@ test('OAuth 2.1 PKCE flow registers a client, issues an MCP token, and calls /mc
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
     });
     assert.equal(mcpRes.status, 200);
+
+    // 6. Verify OAuth client persists across a fresh createApp(store) instance (simulating restart).
+    const restarted = createApp(store).listen(0, '127.0.0.1');
+    await once(restarted, 'listening');
+    try {
+      const checkRes = await fetch(`http://127.0.0.1:${restarted.address().port}/oauth/authorize?response_type=code&client_id=${client_id}&redirect_uri=${encodeURIComponent('http://127.0.0.1:9999/callback')}&code_challenge=${challenge}&code_challenge_method=S256`);
+      assert.equal(checkRes.status, 200);
+    } finally {
+      await new Promise(resolve => restarted.close(resolve));
+    }
   } finally {
     await new Promise(resolve => server.close(resolve));
     store.close();

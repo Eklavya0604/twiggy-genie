@@ -45,6 +45,7 @@ Genie shows the checkout preview and its "Yes, confirm" button after a cart edit
 Format replies warmly and clearly:
 - Keep intros to 1 short sentence.
 - When listing dish options, put each on its own line starting with "• " showing: Dish name — Restaurant — ₹price · ETA min · ★rating (when available).
+- If a tool error includes a next_step hint, follow it once instead of repeating the same failing call.
 - End with one clear, friendly next step (e.g. "Which one should I add to your cart?").`;
 
 function visibleCheckout(result) {
@@ -199,6 +200,13 @@ async function chatTurn({ client, model, message, reply_to, user, state, send, s
   if (/^(?:change|update|edit|set|reset)\s+(?:my\s+)?(?:preferen?ces?|profile|city|diet|allergens?|budget)[?!. ]*$/i.test(message)) {
     send('delta', { text: 'You can update your city, diet, allergens, budget, and saved addresses anytime from the **Profile** button in the top bar (or the **Account** tab).' });
     return;
+  }
+  if (/^(?:find|show|suggest|get|want|i want|give me)?\s*(?:me\s+)?(?:some(?:thing)?\s+)?(?:spicy(?:\s+(?:food|dish(?:es)?|meal(?:s)?))?)[?!. ]*$/i.test(message)) {
+    message = 'Compare spicy meals';
+  } else if (/^(?:find|show|suggest|get|want|i want|give me)?\s*(?:me\s+)?(?:some(?:thing)?\s+)?(?:sweet(?:\s+(?:dish(?:es)?|food|treat(?:s)?))?|desserts?)[?!. ]*$/i.test(message)) {
+    message = 'Compare desserts';
+  } else if (/^(?:find|show|suggest|get|want|i want|give me)?\s*(?:me\s+)?(?:some(?:thing)?\s+)?(?:healthy(?:\s+(?:food|dish(?:es)?|meal(?:s)?))?)[?!. ]*$/i.test(message)) {
+    message = 'Compare healthy meals';
   }
   if (usual) {
     const { result, error } = await call('view_cart', { include_usual: true, restaurant: usual[2] });

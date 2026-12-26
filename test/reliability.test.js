@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import test from 'node:test';
+import { createApp } from '../src/app.js';
+import { openStore } from '../src/store.js';
+
+async function setup() {
+  const store = openStore(':memory:');
+  const server = createApp(store, { enableEval: true }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const req = async (path, { method = 'GET', token, body, headers = {} } = {}) => {
+    const res = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        ...(body && { 'Content-Type': 'application/json' }),
+        ...(token && { Authorization: `Bearer ${token}` }),
+        ...headers,
+      },
+      body: body && JSON.stringify(body),
+    });
+    const data = res.status === 204 ? null : await res.json();
+    return { status: res.status, data };
+  };
+  const { data: { token } } = await req('/eval/token', {
+    method: 'POST',
+    body: { city: 'Bengaluru', diet: 'veg', allergens: [], budget: 500 },
+  });
+  return { store, server, req, token, close: () => new Promise(r => server.close(() => { store.close(); r(); })) };
+}
+
+test('cart optimistic locking rejects stale expected_version with 409', async () => {
+  const ctx = await setup();
+  try {
+    const first = await ctx.req('/cart/items', { method: 'POST', token: ctx.token, body: { dish_id: 'D0001', quantity: 1, expected_version: 1 } });
+    assert.equal(first.status, 200);
+    const v1 = first.data.version;
+    assert.ok(v1 >= 1);
+
+    const second = await ctx.req('/cart/items', { method: 'POST', token: ctx.token, body: { dish_id: 'D0001', quantity: 1, expected_version: v1 } });
+    assert.equal(second.status, 200);
+    assert.equal(second.data.version, v1 + 1);
+
+    const stale = await ctx.req('/cart/items', { method: 'POST', token: ctx.token, body: { dish_id: 'D0001', quantity: 1, expected_version: v1 } });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.data.code, 'CART_VERSION_CONFLICT');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('order placement with idempotency_key returns the same single order on replay', async () => {
+  const ctx = await setup();
+  try {
+    await ctx.req('/cart/items', { method: 'POST', token: ctx.token, body: { dish_id: 'D0001', quantity: 1 } });
+    const preview = await ctx.req('/orders/preview', { method: 'POST', token: ctx.token });
+    assert.equal(preview.status, 200);
+
+    const body = { confirmation_id: preview.data.confirmation_id, idempotency_key: 'double-tap-key-1' };
+    const placed1 = await ctx.req('/orders', { method: 'POST', token: ctx.token, body });
+    assert.equal(placed1.status, 201);
+    assert.equal(placed1.data.status, 'PLACED');
+
+    const placed2 = await ctx.req('/orders', { method: 'POST', token: ctx.token, body });
+    assert.equal(placed2.status, 201);
+    assert.equal(placed2.data.order.id, placed1.data.order.id);
+
+    const list = await ctx.req('/orders', { token: ctx.token });
+    assert.equal(list.data.orders.length, 1);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('PUT /api/profile persists saved_addresses cleanly and rejects unknown id key', async () => {
+  const ctx = await setup();
+  try {
+    const { data: current } = await ctx.req('/profile', { token: ctx.token });
+    const payload = {
+      city: current.city,
+      diet: current.diet,
+      allergens: current.allergens,
+      budget: current.budget,
+      address: current.address,
+      saved_addresses: [{ label: 'Friend - Rahul', recipient: 'Rahul', phone: '9999999999', address: 'Indiranagar, Bengaluru' }],
+    };
+    const ok = await ctx.req('/profile', { method: 'PUT', token: ctx.token, body: payload });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.data.saved_addresses.length, 1);
+
+    const bad = await ctx.req('/profile', { method: 'PUT', token: ctx.token, body: { ...current, saved_addresses: [] } });
+    assert.equal(bad.status, 400);
+  } finally {
+    await ctx.close();
+  }
+});

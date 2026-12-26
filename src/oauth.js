@@ -74,19 +74,10 @@ function authorizePage({ clientName, params, error = '', signedIn = false, googl
 }
 
 export function mountOAuth(app, store, now = Date.now) {
-  const clients = new Map();
-  const codes = new Map();
   const urlEncoded = express.urlencoded({ extended: false, limit: '16kb' });
 
-  function pruneCodes() {
-    const time = now();
-    for (const [code, entry] of codes) {
-      if (entry.expiresAt <= time) codes.delete(code);
-    }
-  }
-
   function validateAuthParams(source) {
-    const client = clients.get(source.client_id);
+    const client = store.getOAuthClient(source.client_id);
     if (!client) return { error: 'Unknown client_id. Register the client first via /oauth/register.' };
     if (source.response_type !== 'code') return { error: 'Only response_type=code is supported.' };
     if (!source.redirect_uri || !client.redirect_uris.includes(source.redirect_uri)) {
@@ -126,10 +117,6 @@ export function mountOAuth(app, store, now = Date.now) {
     if (!parsed.success) {
       return res.status(400).json({ error: 'invalid_client_metadata', error_description: 'Provide a client_name and valid redirect_uris.' });
     }
-    if (clients.size >= 500) {
-      const oldest = clients.keys().next().value;
-      if (oldest) clients.delete(oldest);
-    }
     const client_id = randomUUID();
     const record = {
       client_id,
@@ -137,7 +124,7 @@ export function mountOAuth(app, store, now = Date.now) {
       redirect_uris: parsed.data.redirect_uris,
       token_endpoint_auth_method: 'none',
     };
-    clients.set(client_id, record);
+    store.saveOAuthClient(record);
     return res.status(201).json(record);
   });
 
@@ -156,9 +143,8 @@ export function mountOAuth(app, store, now = Date.now) {
     const oauthUser = oauthCookieToken ? store.authenticate(hashToken(oauthCookieToken)) : null;
     if (oauthUser) {
       res.clearCookie('twiggy_oauth_session', { path: '/oauth/authorize' });
-      pruneCodes();
       const code = randomBytes(32).toString('base64url');
-      codes.set(code, {
+      store.saveOAuthCode(code, {
         userId: oauthUser.id,
         clientId: client.client_id,
         clientName: client.client_name,
@@ -200,9 +186,8 @@ export function mountOAuth(app, store, now = Date.now) {
       }
       userId = row.id;
     }
-    pruneCodes();
     const code = randomBytes(32).toString('base64url');
-    codes.set(code, {
+    store.saveOAuthCode(code, {
       userId,
       clientId: client.client_id,
       clientName: client.client_name,
@@ -218,14 +203,12 @@ export function mountOAuth(app, store, now = Date.now) {
 
   app.post('/oauth/token', urlEncoded, (req, res) => {
     res.set('Cache-Control', 'no-store');
-    pruneCodes();
     const { grant_type, code, redirect_uri, client_id, code_verifier } = req.body ?? {};
     if (grant_type !== 'authorization_code') {
       return res.status(400).json({ error: 'unsupported_grant_type' });
     }
-    const entry = code && codes.get(code);
+    const entry = code && store.consumeOAuthCode(String(code));
     if (!entry) return res.status(400).json({ error: 'invalid_grant' });
-    codes.delete(code);
     if (entry.clientId !== client_id || entry.redirectUri !== redirect_uri || !code_verifier
       || !safeEqual(s256(String(code_verifier)), entry.codeChallenge)) {
       return res.status(400).json({ error: 'invalid_grant' });

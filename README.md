@@ -15,7 +15,8 @@ Twiggy is a food-ordering service seeded with the supplied catalogue: 120 restau
 - **OAuth 2.1 + Personal Tokens (`src/oauth.js`):** One-click browser auth for OpenCode / Claude (`opencode mcp auth twiggy`) with dynamic client registration and `S256` PKCE, plus manual Bearer tokens.
 - **Continue with Google (`src/google-auth.js`):** Fast passwordless sign-in that also auto-completes MCP OAuth redirects.
 - **In-chat onboarding & MCP profile tools:** Simple email/password signup (`preferences_set: false`), 4-step in-chat preference wizard, and `get_profile` / `update_profile` MCP tools (10 total tools).
-- **Emerald Bento-glass UI:** Tabbed **Cart / Orders / Account** sidebar, live 5-second order status auto-refresh, printable **HTML Invoice / PDF** (`GET /api/orders/:id/invoice`), and mic voice-command button with live interim transcription.
+- **Emerald Bento-glass UI:** Zomato-style restaurant explorer with filter chips (`Pure Veg`, `Jain`, `Spicy 4+`, `Under ₹200`, `< 25 min`, `Rating 4+`), city landmark banner, live **`−` `qty` `+`** steppers in menu and cart, sticky mobile cart bar, offline banner, clickable AI dish selection cards, tabbed **Cart / Menu / Orders / Account** sidebar, **Zomato-style Profile** (`Account`, `My Addresses`, `Order History`, `Help & Support`), printable **HTML Invoice / PDF**, and mic voice-command button with live interim transcription.
+- **Reliability & Persistence:** Cart optimistic locking (`carts.version` + `expected_version`), idempotent order placement (`idempotency_key`), SQLite-persisted OAuth 2.1 clients & authorization codes (`oauth_clients`, `oauth_codes`), sticky allergen/diet guardrails with automatic spice reset on sweet/dessert queries, and graceful shutdown.
 
 ## Run locally
 

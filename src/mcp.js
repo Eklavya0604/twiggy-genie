@@ -27,6 +27,7 @@ const cart = z.strictObject({
   total: z.number().int(),
   max_total: z.number().int().nullable(),
   currency: z.literal('INR'),
+  version: z.number().int().optional(),
 });
 const checkout = cart.extend({ address: schemas.address, eta_minutes: z.number().int() });
 const confirmation = {
@@ -65,7 +66,7 @@ const changeCartInput = schemas.editItem.extend({
 const tools = [
   {
     name: 'search_restaurants',
-    description: 'Find open restaurants in your city with dishes matching your diet, allergens, cuisine, spice, price and delivery time. max_price is per dish; max_eta is in minutes.',
+    description: 'Step 1 for discovery: find open restaurants in the user’s active city with dishes matching their saved diet/allergens plus optional cuisine, spice (0-5), max_price (per dish in INR), and max_eta (minutes). Results are sorted fastest-first then highest-rated. Next, call get_menu with a returned restaurant id.',
     inputSchema: schemas.search,
     outputSchema: z.strictObject({ restaurants: z.array(restaurantMatch) }),
     annotations: { readOnlyHint: true },
@@ -73,7 +74,7 @@ const tools = [
   },
   {
     name: 'get_menu',
-    description: 'List eligible dishes and delivery ETAs for a restaurant. Use an ID from search_restaurants. Include the same dish filters to narrow results.',
+    description: 'Step 2 for discovery: list eligible dishes and exact ETAs for a restaurant ID from search_restaurants. Reuse the same dish/diet/allergen/spice/price/ETA filters to stay focused. Use returned dish ids (Dxxxx) with add_to_cart.',
     inputSchema: schemas.dishFilters.extend({ restaurant_id: schemas.restaurantId }),
     outputSchema: z.strictObject({
       restaurant,
@@ -84,14 +85,14 @@ const tools = [
   },
   {
     name: 'add_to_cart',
-    description: 'Add one dish by default. Set mode changes the total quantity (zero removes). Replace mode swaps a cart item atomically; omit quantity to keep the swapped quantity. Pass max_total in rupees and any explicit diet, exclude_allergens, max_eta, min_spice or max_spice constraints.',
+    description: 'Modify the cart (single restaurant per cart). mode="add" increments quantity; mode="set" sets exact quantity (0 removes); mode="replace" swaps replace_dish_id atomically. Pass max_total for a hard cart budget (INR), expected_version from view_cart for safe concurrent edits, and explicit diet/allergen/ETA/spice filters. Call preview_order after edits.',
     inputSchema: changeCartInput,
     outputSchema: cart,
     run: (store, user, { mode, ...args }) => store.changeCart(user, args, mode),
   },
   {
     name: 'view_cart',
-    description: 'Show your current cart. Optionally include the most frequently ordered eligible dish from your own non-cancelled orders.',
+    description: 'Inspect the current cart (items, total, max_total, version) before making relative edits or answering cart questions. Set include_usual=true to also fetch the user’s most frequently ordered eligible dish from past non-cancelled orders.',
     inputSchema: z.strictObject({ include_usual: z.boolean().optional(), restaurant: z.string().trim().max(100).optional() }),
     outputSchema: cart.extend({ usual: z.strictObject({
       dish_id: schemas.dishId, name: z.string(), restaurant: z.string(), order_count: z.number().int(), price: z.number().int(),
@@ -103,18 +104,18 @@ const tools = [
   },
   {
     name: 'preview_order',
-    description: 'Produce an itemized checkout preview with delivery ETA and a five-minute confirmation ID. Show the preview and ask the user to explicitly confirm it before placing.',
+    description: 'Generate an itemized checkout preview with total (INR), delivery ETA, and a single-use 5-minute confirmation_id. Always show this preview clearly and wait for explicit user approval before calling place_order.',
     inputSchema: empty,
     outputSchema: preview,
     run: (store, user) => store.previewOrder(user),
   },
   {
     name: 'place_order',
-    description: 'Place the previewed order only after the user explicitly confirms the current preview. If RECONFIRM_REQUIRED, show the total, ask the user again, and use the returned confirmation ID only after a new yes.',
+    description: 'Place the previewed order ONLY after the user explicitly confirms the current preview. Pass an idempotency_key to prevent duplicate orders on retry. If status="RECONFIRM_REQUIRED" (orders > ₹2,000), show the total, ask for a second yes, and call again with the new confirmation_id.',
     inputSchema: schemas.place,
     outputSchema: placeResult,
     annotations: { destructiveHint: true },
-    run: (store, user, args) => store.placeOrder(user, args.confirmation_id),
+    run: (store, user, args) => store.placeOrder(user, args.confirmation_id, args.idempotency_key ?? null),
   },
   {
     name: 'track_order',
@@ -189,8 +190,26 @@ const tools = [
   },
 ];
 
+const errorHints = {
+  EMPTY_CART: 'Search restaurants and add at least one dish before calling preview_order.',
+  OVER_BUDGET: 'Suggest a lower-priced dish, reduce quantity, or ask the user if they want to raise their budget.',
+  RESTAURANT_MISMATCH: 'A cart holds one restaurant only. Ask whether to clear the current cart or pick from the current restaurant.',
+  CART_VERSION_CONFLICT: 'Call view_cart to get the latest cart version, then retry the edit once.',
+  INVALID_CONFIRMATION: 'Call preview_order to generate a fresh confirmation_id, show it to the user, and ask for confirmation.',
+  DIET_MISMATCH: 'Explain the conflict and search for eligible alternatives matching the user’s diet.',
+  ALLERGEN_MATCH: 'Do not add this dish. Offer allergen-safe alternatives from get_menu.',
+  UNVERIFIED_ALLERGEN: 'Never assume unlabelled dishes are safe. Inform the user and offer a verified alternative.',
+  RESTAURANT_CLOSED: 'Search for open restaurants with search_restaurants instead.',
+  TOO_LATE_TO_CANCEL: 'Explain that the order has already left for delivery and cannot be cancelled.',
+};
+
 export function createMcpServer(store, user) {
-  const server = new McpServer({ name: 'twiggy', version: '0.1.0' });
+  const server = new McpServer(
+    { name: 'twiggy', version: '0.1.0' },
+    {
+      instructions: 'Twiggy food-ordering assistant. Recommended flow: check get_profile if preferences may be unset -> search_restaurants -> get_menu -> add_to_cart -> preview_order -> wait for explicit user approval -> place_order. Never invent dish IDs, prices, or order IDs. Always respect next_step hints on errors.',
+    },
+  );
   for (const { name, run, ...config } of tools) {
     server.registerTool(name, config, args => {
       let result;
@@ -199,8 +218,13 @@ export function createMcpServer(store, user) {
         result = run(store, user, args);
       } catch (error) {
         isError = true;
-        if (error instanceof CommerceError) result = { code: error.code, message: error.message };
-        else {
+        if (error instanceof CommerceError) {
+          result = {
+            code: error.code,
+            message: error.message,
+            ...(errorHints[error.code] && { next_step: errorHints[error.code] }),
+          };
+        } else {
           console.error('Unexpected MCP tool failure:', name);
           result = { code: 'INTERNAL_ERROR', message: 'Something went wrong.' };
         }
