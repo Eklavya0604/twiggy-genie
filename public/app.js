@@ -252,9 +252,19 @@ byId('revoke-share').addEventListener('click', async () => {
 });
 
 async function setDishQty(dishId, quantity) {
-  const cart = await json('/cart/items', { method: 'PUT', body: { dish_id: dishId, quantity } });
-  renderCart(cart);
-  return cart;
+  try {
+    const body = { dish_id: dishId, quantity, ...(currentCart.version && { expected_version: currentCart.version }) };
+    const cart = await json('/cart/items', { method: 'PUT', body });
+    renderCart(cart);
+    return cart;
+  } catch (error) {
+    if (/updated by someone else/i.test(error.message)) {
+      const latest = await json('/cart');
+      renderCart(latest);
+      throw new Error('Cart was updated elsewhere — refreshed to the latest items. Try again.');
+    }
+    throw error;
+  }
 }
 
 function makeQtyControl(dishId, initialQty, onChange) {
@@ -311,6 +321,13 @@ function makeQtyControl(dishId, initialQty, onChange) {
 
 function renderCart(cart) {
   currentCart = cart;
+  const mobileBar = byId('mobile-cart-bar');
+  if (mobileBar) {
+    const count = cart.items.reduce((sum, item) => sum + item.quantity, 0);
+    mobileBar.hidden = !profile || count === 0;
+    const summary = byId('mobile-cart-summary');
+    if (summary) summary.textContent = `${count} item${count === 1 ? '' : 's'} · ${money(cart.total)}`;
+  }
   const lines = byId('cart-lines');
   lines.replaceChildren();
   if (!cart.items.length) {
@@ -329,9 +346,15 @@ function renderCart(cart) {
   lines.append(total);
 }
 
+function scrollChatToBottom() {
+  requestAnimationFrame(() => {
+    messages.scrollTop = messages.scrollHeight;
+  });
+}
+
 function append(node) {
   messages.append(node);
-  messages.scrollTop = messages.scrollHeight;
+  scrollChatToBottom();
 }
 
 function showComparison(data) {
@@ -501,6 +524,7 @@ async function send(message) {
         if (currentTool) {
           const label = data.name.replaceAll('_', ' ');
           currentTool.textContent = data.message ? `${label} — ${data.message}` : `${label} — ${data.status}`;
+          scrollChatToBottom();
         }
         break;
       case 'cart': renderCart(data); break;
@@ -563,6 +587,7 @@ async function send(message) {
       trace.open = false;
     } else trace.remove();
     upgradeBulletChoices(bubble);
+    scrollChatToBottom();
     if (profile) byId('message').focus();
     if (profile && !controller.signal.aborted) await refreshThreads().catch(error => append(element('div', error.message, 'bubble')));
   }
@@ -779,13 +804,27 @@ const cityLandmarks = {
   Pune: ['🏰', 'Shaniwar Wada'],
 };
 
+let activeExploreFilter = 'all';
+function exploreFilterBody(query) {
+  const body = {};
+  if (query.trim()) body.name = query.trim();
+  switch (activeExploreFilter) {
+    case 'veg': body.diet = 'veg'; break;
+    case 'jain': body.diet = 'jain'; break;
+    case 'spicy': body.min_spice = 4; break;
+    case 'budget': body.max_price = 200; break;
+    case 'fast': body.max_eta = 25; break;
+    case 'top': body.min_rating = 4; break;
+  }
+  return body;
+}
+
 async function loadExplore(query = '') {
   const list = byId('explore-list');
   const banner = byId('explore-city-banner');
   if (!list) return;
   try {
-    const body = query.trim() ? { name: query.trim() } : {};
-    const { restaurants } = await json('/restaurants/search', { body });
+    const { restaurants } = await json('/restaurants/search', { body: exploreFilterBody(query) });
     if (banner && profile?.city) {
       const [icon, landmark] = cityLandmarks[profile.city] ?? ['📍', profile.city];
       banner.replaceChildren();
@@ -847,6 +886,24 @@ byId('explore-search')?.addEventListener('input', event => {
   clearTimeout(exploreTimer);
   exploreTimer = setTimeout(() => loadExplore(event.target.value), 250);
 });
+for (const chip of document.querySelectorAll('.filter-chip')) {
+  chip.addEventListener('click', () => {
+    activeExploreFilter = chip.dataset.filter;
+    for (const c of document.querySelectorAll('.filter-chip')) c.classList.toggle('active', c === chip);
+    loadExplore(byId('explore-search')?.value ?? '');
+  });
+}
+byId('mobile-cart-bar')?.addEventListener('click', () => {
+  document.querySelector('[data-tab="cart"]')?.click();
+  byId('tab-cart')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+function syncOfflineBanner() {
+  const banner = byId('offline-banner');
+  if (banner) banner.hidden = navigator.onLine;
+}
+window.addEventListener('offline', syncOfflineBanner);
+window.addEventListener('online', syncOfflineBanner);
+syncOfflineBanner();
 
 for (const tab of document.querySelectorAll('.side-tab')) {
   tab.addEventListener('click', () => {
