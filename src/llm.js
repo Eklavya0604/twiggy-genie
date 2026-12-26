@@ -141,7 +141,7 @@ export function createModelFromEnv(env = process.env) {
           name: 'Groq',
           endpoint: 'https://api.groq.com/openai/v1/chat/completions',
           apiKey: env.GROQ_API_KEY,
-          model: env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+          model: env.GROQ_MODEL || 'openai/gpt-oss-120b',
         }),
       });
     } else if (name === 'openai' && env.OPENAI_API_KEY) {
@@ -161,7 +161,7 @@ export function createModelFromEnv(env = process.env) {
           name: 'OpenRouter',
           endpoint: 'https://openrouter.ai/api/v1/chat/completions',
           apiKey: env.OPENROUTER_API_KEY,
-          model: env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free',
+          model: env.OPENROUTER_MODEL || 'openrouter/free',
         }),
       });
     } else if (name === 'ollama' && env.OLLAMA_URL) {
