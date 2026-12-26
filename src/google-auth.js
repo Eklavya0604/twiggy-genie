@@ -17,6 +17,7 @@ export function mountGoogleAuth(app, store, now = Date.now) {
   const clientId = process.env.GOOGLE_CLIENT_ID ?? '';
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET ?? '';
   const enabled = Boolean(clientId && clientSecret);
+  const pendingReturns = new Map();
 
   app.get('/api/auth/google/status', (_req, res) => res.json({ enabled }));
 
@@ -27,14 +28,8 @@ export function mountGoogleAuth(app, store, now = Date.now) {
     const redirectUri = `${originOf(req)}/api/auth/google/callback`;
     const returnTo = typeof req.query.return_to === 'string' && req.query.return_to.startsWith('/oauth/authorize?')
       ? req.query.return_to : '/';
+    pendingReturns.set(state, returnTo);
     res.cookie(STATE_COOKIE, state, {
-      httpOnly: true,
-      secure: req.secure || process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/api/auth/google',
-      maxAge: 10 * 60_000,
-    });
-    res.cookie('twiggy_google_return', returnTo, {
       httpOnly: true,
       secure: req.secure || process.env.NODE_ENV === 'production',
       sameSite: 'lax',
@@ -97,11 +92,20 @@ export function mountGoogleAuth(app, store, now = Date.now) {
           preferences_set: false,
         }, session, email, null);
       }
-      const savedReturn = readCookie(req, 'twiggy_google_return');
-      res.clearCookie('twiggy_google_return', { path: '/api/auth/google' });
-      const target = savedReturn ? decodeURIComponent(savedReturn) : '/';
+      const target = pendingReturns.get(state) ?? '/';
+      pendingReturns.delete(state);
       res.cookie('twiggy_session', session.token, { ...cookieOptions(req), maxAge: session.expiresAt - now() });
-      return res.redirect(302, target.startsWith('/oauth/authorize?') ? target : '/');
+      if (target.startsWith('/oauth/authorize?')) {
+        res.cookie('twiggy_oauth_session', session.token, {
+          httpOnly: true,
+          secure: req.secure || process.env.NODE_ENV === 'production',
+          sameSite: 'lax',
+          path: '/oauth/authorize',
+          maxAge: 5 * 60_000,
+        });
+        return res.redirect(302, target);
+      }
+      return res.redirect(302, '/');
     } catch {
       return res.redirect(302, '/?auth_error=google_failed');
     }
