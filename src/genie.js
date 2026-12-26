@@ -196,6 +196,10 @@ async function chatTurn({ client, model, message, reply_to, user, state, send, s
     message = `Compare ${meal[1]}`;
   }
   const usual = /^(?:(order|get me|what is|what['’]s|show)\s+)?(?:my|the|your) usual(?: from (.{1,100}?))?[?!. ]*$/i.exec(message);
+  if (/^(?:change|update|edit|set|reset)\s+(?:my\s+)?(?:preferen?ces?|profile|city|diet|allergens?|budget)[?!. ]*$/i.test(message)) {
+    send('delta', { text: 'You can update your city, diet, allergens, budget, and saved addresses anytime from the **Profile** button in the top bar (or the **Account** tab).' });
+    return;
+  }
   if (usual) {
     const { result, error } = await call('view_cart', { include_usual: true, restaurant: usual[2] });
     const dish = result?.usual;
