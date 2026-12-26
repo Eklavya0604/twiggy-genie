@@ -7,6 +7,7 @@ import { cityCenters, getMenu, searchRestaurants } from './catalogue.js';
 import { CommerceError } from './errors.js';
 import { browserToken, cookieOptions, createCredential, createSession, hashPassword, hashToken, requireBearer, verifyPassword } from './auth.js';
 import { mcpHandler } from './mcp.js';
+import { mountGoogleAuth } from './google-auth.js';
 import { mountOAuth } from './oauth.js';
 import { genieHandler } from './genie.js';
 import { createOllamaModel } from './ollama.js';
@@ -63,6 +64,7 @@ export function createApp(store, {
   app.get('/api/cities', (_req, res) => res.json({ cities: cityCenters, demo_enabled: enableEval }));
   app.get('/api/shared', (req, res) => res.json(store.readShare(schemas.capability.parse(req.get('X-Twiggy-Share')))));
   mountOAuth(app, store, now);
+  mountGoogleAuth(app, store, now);
   app.all('/mcp', requireBearer(store, { allowAgent: true }), perAccount(240), mcpHandler(store, mcpAllowedOrigins));
 
   app.post('/api/auth/signup', authLimit, async (req, res) => {

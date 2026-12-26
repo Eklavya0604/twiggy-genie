@@ -72,7 +72,11 @@ h1, h2, h3 { margin: .4rem 0 .8rem; color: #10261b; }
 #signup-profile details summary { cursor: pointer; font-size: .84rem; color: var(--muted); }
 .auth-actions { display: flex; flex-direction: column; gap: .5rem; margin-top: .7rem; }
 .auth-actions button { width: 100%; }
-.auth > button { margin: .55rem 0 0; width: 100%; }
+.auth > button, .auth > a.quiet {
+  display: block; text-align: center; text-decoration: none;
+  margin: .55rem 0 0; width: 100%; padding: .6rem .9rem;
+  border-radius: .65rem; border: 1px solid var(--border); font-weight: 650;
+}
 @media (max-width: 520px) { #signup-profile { grid-template-columns: 1fr; } }
 details label { margin: .5rem 0; }
 .suggestions, .account-actions { display: flex; gap: .45rem; flex-wrap: wrap; }

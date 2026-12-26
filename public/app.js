@@ -647,6 +647,10 @@ try {
   setupPreferences('edit-profile');
   for (const field of byId('signup-profile').querySelectorAll('input, select')) field.disabled = true;
   byId('demo').hidden = !config.demo_enabled;
+  json('/auth/google/status').then(({ enabled }) => {
+    const btn = byId('google-login');
+    if (btn) btn.hidden = !enabled;
+  }).catch(() => {});
   await connect();
   if (profile && !messages.children.length) {
     function runPreferenceChatWizard() {
