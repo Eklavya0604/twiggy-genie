@@ -13,8 +13,11 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "@neon/config": "^1.20.0",
+    "@neon/env": "^2.2.1",
     "express": "^5.2.1",
     "express-rate-limit": "^8.2.1",
+    "pg": "^8.23.1",
     "zod": "^4.3.6"
   }
 }

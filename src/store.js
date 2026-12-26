@@ -53,11 +53,36 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       message TEXT NOT NULL, answer TEXT NOT NULL DEFAULT 'Reply interrupted. Check your cart before retrying.'
     );
     CREATE INDEX IF NOT EXISTS turns_by_conversation ON chat_turns(conversation_id, id);
+    CREATE INDEX IF NOT EXISTS orders_by_user ON orders(user_id, placed_at DESC);
     CREATE TABLE IF NOT EXISTS shared_chats (
       conversation_id TEXT PRIMARY KEY REFERENCES conversations(id), key_hash TEXT NOT NULL UNIQUE,
       snapshot TEXT NOT NULL, expires_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS oauth_clients (
+      client_id TEXT PRIMARY KEY, client_name TEXT NOT NULL, redirect_uris TEXT NOT NULL, created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS oauth_codes (
+      code TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), client_id TEXT NOT NULL,
+      client_name TEXT NOT NULL, redirect_uri TEXT NOT NULL, code_challenge TEXT NOT NULL, expires_at INTEGER NOT NULL
+    );
   `);
+
+  const hasColumn = (table, column) => db.prepare(`PRAGMA table_info(${table})`).all().some(col => col.name === column);
+  if (!hasColumn('carts', 'version')) {
+    db.exec('ALTER TABLE carts ADD COLUMN version INTEGER NOT NULL DEFAULT 1');
+  }
+  if (!hasColumn('orders', 'idempotency_key')) {
+    db.exec('ALTER TABLE orders ADD COLUMN idempotency_key TEXT');
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS orders_idempotency ON orders(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL');
+
+  // Prune expired ephemeral rows on startup.
+  const startupTime = now();
+  db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(startupTime);
+  db.prepare('DELETE FROM confirmations WHERE expires_at <= ?').run(startupTime);
+  db.prepare('DELETE FROM shared_chats WHERE expires_at <= ?').run(startupTime);
+  db.prepare('DELETE FROM group_invites WHERE expires_at <= ?').run(startupTime);
+  db.prepare('DELETE FROM oauth_codes WHERE expires_at <= ?').run(startupTime);
 
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
@@ -120,8 +145,10 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
     });
     const restaurantId = items[0]?.restaurant_id ?? null;
     const total = items.reduce((sum, item) => sum + item.subtotal, 0);
-    const maxTotal = get('SELECT max_total FROM carts WHERE user_id = ?', user.id)?.max_total ?? null;
-    return { restaurant_id: restaurantId, items, total, max_total: maxTotal, currency: 'INR' };
+    const cartRow = get('SELECT max_total, version FROM carts WHERE user_id = ?', user.id);
+    const maxTotal = cartRow?.max_total ?? null;
+    const version = cartRow?.version ?? 1;
+    return { restaurant_id: restaurantId, items, total, max_total: maxTotal, currency: 'INR', version };
   }
 
   function updateProfile(user, profile) {
@@ -181,6 +208,9 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
         input = { dish_id: dish.id, quantity: input.quantity, max_total: group.cart.max_total ?? user.budget };
       }
       const cart = loadCart(user);
+      if (input.expected_version !== undefined && cart.version !== input.expected_version) {
+        throw new CommerceError(409, 'CART_VERSION_CONFLICT', 'The cart was updated by someone else. Refresh and retry.');
+      }
       const existing = cart.items.find(item => item.id === dish.id);
       const replacing = mode === 'replace' ? cart.items.find(item => item.id === input.replace_dish_id) : null;
       if (mode === 'replace' && (!replacing || replacing.id === dish.id)) {
@@ -208,13 +238,13 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
           throw new CommerceError(409, 'RESTAURANT_MISMATCH', 'A cart can contain dishes from only one restaurant.');
         }
         if (replacing) run('DELETE FROM cart_items WHERE user_id = ? AND dish_id = ?', user.id, replacing.id);
-        run(`INSERT INTO carts VALUES (?, ?) ON CONFLICT(user_id)
-          DO UPDATE SET max_total = excluded.max_total`, user.id, maxTotal);
+        run(`INSERT INTO carts (user_id, max_total, version) VALUES (?, ?, 1) ON CONFLICT(user_id)
+          DO UPDATE SET max_total = excluded.max_total, version = carts.version + 1`, user.id, maxTotal);
         run(`INSERT INTO cart_items VALUES (?, ?, ?) ON CONFLICT(user_id, dish_id)
           DO UPDATE SET quantity = excluded.quantity`, user.id, dish.id, quantity);
       } else {
         run('DELETE FROM cart_items WHERE user_id = ? AND dish_id = ?', user.id, dish.id);
-        if (cartRows(user.id).length) run('UPDATE carts SET max_total = ? WHERE user_id = ?', maxTotal, user.id);
+        if (cartRows(user.id).length) run('UPDATE carts SET max_total = ?, version = version + 1 WHERE user_id = ?', maxTotal, user.id);
         else run('DELETE FROM carts WHERE user_id = ?', user.id);
       }
 
@@ -264,10 +294,14 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
     };
   }
 
-  function placeOrder(user, confirmationId) {
+  function placeOrder(user, confirmationId, idempotencyKey = null) {
     return transaction(() => {
       user = currentUser(user.id);
       const time = now();
+      if (idempotencyKey) {
+        const previous = get('SELECT * FROM orders WHERE user_id = ? AND idempotency_key = ?', user.id, idempotencyKey);
+        if (previous) return { status: 'PLACED', order: orderView(previous, time) };
+      }
       const confirmation = get('SELECT * FROM confirmations WHERE user_id = ? AND id = ?', user.id, confirmationId);
       if (!confirmation || confirmation.expires_at <= time) {
         throw new CommerceError(409, 'INVALID_CONFIRMATION', 'Preview the current cart for a fresh confirmation ID.');
@@ -281,8 +315,8 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       }
       const id = randomUUID();
       const receipt = JSON.stringify(cart);
-      run('INSERT INTO orders (id, user_id, placed_at, receipt) VALUES (?, ?, ?, ?)',
-        id, user.id, time, receipt);
+      run('INSERT INTO orders (id, user_id, placed_at, receipt, idempotency_key) VALUES (?, ?, ?, ?, ?)',
+        id, user.id, time, receipt, idempotencyKey);
       invalidateCheckout(user.id);
       run('DELETE FROM carts WHERE user_id = ?', user.id);
       return { status: 'PLACED', order: orderView({ id, receipt, placed_at: time, cancelled_at: null }, time) };
@@ -311,6 +345,7 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
 
   return {
     close: () => db.close(),
+    checkpoint: () => db.exec('PRAGMA wal_checkpoint(TRUNCATE)'),
     createUser,
     addSession,
     credentialsFor: email => get('SELECT id, password_hash FROM users WHERE email = ?', email),
@@ -430,5 +465,39 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
     },
     trackOrder: (user, id) => orderView(getOrderRow(user.id, id), now()),
     cancelOrder,
+    saveOAuthClient(record) {
+      run('INSERT OR REPLACE INTO oauth_clients (client_id, client_name, redirect_uris, created_at) VALUES (?, ?, ?, ?)',
+        record.client_id, record.client_name, JSON.stringify(record.redirect_uris), now());
+    },
+    getOAuthClient(clientId) {
+      const row = get('SELECT client_id, client_name, redirect_uris FROM oauth_clients WHERE client_id = ?', clientId);
+      if (!row) return null;
+      return {
+        client_id: row.client_id,
+        client_name: row.client_name,
+        redirect_uris: JSON.parse(row.redirect_uris),
+        token_endpoint_auth_method: 'none',
+      };
+    },
+    saveOAuthCode(code, entry) {
+      run('DELETE FROM oauth_codes WHERE expires_at <= ?', now());
+      run('INSERT INTO oauth_codes (code, user_id, client_id, client_name, redirect_uri, code_challenge, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        code, entry.userId, entry.clientId, entry.clientName, entry.redirectUri, entry.codeChallenge, entry.expiresAt);
+    },
+    consumeOAuthCode(code) {
+      return transaction(() => {
+        const row = get('SELECT * FROM oauth_codes WHERE code = ? AND expires_at > ?', code, now());
+        if (!row) return null;
+        run('DELETE FROM oauth_codes WHERE code = ?', code);
+        return {
+          userId: row.user_id,
+          clientId: row.client_id,
+          clientName: row.client_name,
+          redirectUri: row.redirect_uri,
+          codeChallenge: row.code_challenge,
+          expiresAt: row.expires_at,
+        };
+      });
+    },
   };
 }

@@ -2,13 +2,19 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createApp } from './app.js';
 import { createModelFromEnv } from './llm.js';
+import { restoreFromNeon, startNeonSync } from './neon-sync.js';
 import { openStore } from './store.js';
 
 const databasePath = resolve(process.env.DATABASE_PATH ?? 'data/twiggy.sqlite');
 mkdirSync(dirname(databasePath), { recursive: true });
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '127.0.0.1';
+const neonUrl = process.env.DATABASE_URL || process.env.DATABASE_URL_UNPOOLED || '';
+
+const neonPool = neonUrl ? await restoreFromNeon(neonUrl, databasePath) : null;
 const store = openStore(databasePath);
+const neonSync = startNeonSync(neonPool, databasePath, store);
+
 const { model, providers } = createModelFromEnv(process.env);
 const app = createApp(store, {
   enableEval: process.env.ENABLE_EVAL_TOKEN === 'true',
@@ -17,16 +23,20 @@ const app = createApp(store, {
   model,
 });
 const server = app.listen(port, host, () => {
-  console.log(`Twiggy Genie: http://${host}:${port} (LLM providers: ${providers.length ? providers.join(' -> ') : 'none'})`);
+  console.log(`Twiggy Genie: http://${host}:${port} (LLM providers: ${providers.length ? providers.join(' -> ') : 'none'}, DB: ${neonPool ? 'Neon Postgres sync' : 'local SQLite'})`);
 });
 
+let closing = false;
 function shutdown(signal) {
+  if (closing) return;
+  closing = true;
   console.log(`Received ${signal}; shutting down gracefully.`);
-  server.close(() => {
+  server.close(async () => {
+    await neonSync.stop();
     store.close();
     process.exit(0);
   });
-  setTimeout(() => process.exit(1), 10_000).unref();
+  setTimeout(() => process.exit(1), 15_000).unref();
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
