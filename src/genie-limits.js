@@ -74,6 +74,9 @@ export function updateLimits(previous, text) {
   if (/\b(?:less spicy|milder|not spicy)\b/i.test(text)) {
     delete limits.min_spice;
     if (/\bnot spicy\b/i.test(text)) limits.max_spice = 1;
+  } else if (/\b(?:sweet|desserts?|ice cream|cake|gulab jamun|rasmalai|brownie)\b/i.test(text)) {
+    delete limits.min_spice;
+    delete limits.max_spice;
   } else if (/\bspicy\b/i.test(text)) {
     delete limits.max_spice;
     limits.min_spice = 4;
