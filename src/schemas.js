@@ -22,7 +22,16 @@ export const address = z.strictObject({
 export const evalProfile = z.strictObject({
   diet, allergens, city: z.enum(cities), budget: budget.default(500),
 });
-export const profile = evalProfile.extend({ address });
+export const savedAddress = z.strictObject({
+  label: z.string().trim().min(1).max(60),
+  address: z.string().trim().min(1).max(250),
+  recipient: z.string().trim().max(80).optional(),
+  phone: z.string().trim().max(20).optional(),
+});
+export const profile = evalProfile.extend({
+  address,
+  saved_addresses: z.array(savedAddress).max(20).optional(),
+});
 export const credentials = z.strictObject({
   email: z.email().max(254).transform(value => value.toLowerCase()),
   password: z.string().min(8).max(128),

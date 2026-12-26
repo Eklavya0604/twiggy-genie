@@ -451,6 +451,7 @@ authForm.addEventListener('submit', async event => {
     const body = { email: email.value, password: password.value };
     await json(signup ? '/auth/signup' : '/auth/login', { body });
     await connect();
+  if (profile) document.querySelector('[data-tab="explore"]')?.click();
     authForm.reset();
   } catch (error) {
     byId('auth-error').textContent = error.message;
@@ -463,6 +464,7 @@ byId('demo').addEventListener('click', async event => {
   try {
     await json('/eval/token', { body: { city: 'Bengaluru', diet: 'veg', budget: 500, allergens: ['peanut'] } });
     await connect();
+  if (profile) document.querySelector('[data-tab="explore"]')?.click();
   } catch (error) {
     byId('auth-error').textContent = error.message;
   } finally {
@@ -626,6 +628,79 @@ function stopOrdersPolling() {
   }
 }
 
+async function loadExplore(query = '') {
+  const list = byId('explore-list');
+  if (!list) return;
+  try {
+    const body = query.trim() ? { name: query.trim() } : {};
+    const { restaurants } = await json('/restaurants/search', { body });
+    list.replaceChildren();
+    if (!restaurants?.length) {
+      list.append(element('p', 'No open restaurants match that search.', 'muted fine'));
+      return;
+    }
+    for (const r of restaurants.slice(0, 20)) {
+      const card = element('button', '', 'rest-card');
+      card.type = 'button';
+      card.append(element('strong', r.name));
+      const meta = element('div', '', 'rest-meta');
+      meta.append(element('span', `${r.cuisine} · ${r.min_eta_minutes} min`), element('span', `★ ${r.rating} · from ₹${r.min_price}`));
+      card.append(meta);
+      card.onclick = () => loadRestaurantMenu(r.id);
+      list.append(card);
+    }
+  } catch (error) {
+    list.replaceChildren(element('p', error.message || 'Could not load restaurants.', 'muted fine'));
+  }
+}
+
+async function loadRestaurantMenu(id) {
+  const list = byId('explore-list');
+  if (!list) return;
+  try {
+    const { restaurant, dishes } = await json(`/restaurants/${id}/menu`);
+    list.replaceChildren();
+    const back = element('button', '← All restaurants', 'quiet');
+    back.type = 'button';
+    back.onclick = () => loadExplore(byId('explore-search').value);
+    list.append(back);
+    list.append(element('strong', `${restaurant.name} · ★ ${restaurant.rating}`));
+    list.append(element('p', `${restaurant.cuisine} · ${dishes.length} eligible dishes`, 'muted fine'));
+    for (const dish of dishes) {
+      const row = element('div', '', 'dish-row');
+      const info = element('div');
+      const dot = dish.veg_type === 'veg' ? '🟢' : dish.veg_type === 'egg' ? '🟡' : '🔴';
+      info.append(element('strong', `${dot} ${dish.name}`));
+      info.append(element('small', `₹${dish.price} · ${dish.eta_minutes} min · Spice ${dish.spice_level}/5`));
+      const add = element('button', '+ Add');
+      add.type = 'button';
+      add.onclick = async () => {
+        add.disabled = true;
+        try {
+          const cart = await json('/cart/items', { body: { dish_id: dish.id, quantity: 1 } });
+          showCart(cart);
+          add.textContent = 'Added ✓';
+        } catch (error) {
+          add.textContent = 'Error';
+          append(element('p', error.message, 'muted'));
+        } finally {
+          setTimeout(() => { add.disabled = false; add.textContent = '+ Add'; }, 1200);
+        }
+      };
+      row.append(info, add);
+      list.append(row);
+    }
+  } catch (error) {
+    list.replaceChildren(element('p', error.message || 'Could not load menu.', 'muted fine'));
+  }
+}
+
+let exploreTimer;
+byId('explore-search')?.addEventListener('input', event => {
+  clearTimeout(exploreTimer);
+  exploreTimer = setTimeout(() => loadExplore(event.target.value), 250);
+});
+
 for (const tab of document.querySelectorAll('.side-tab')) {
   tab.addEventListener('click', () => {
     const target = tab.dataset.tab;
@@ -633,9 +708,11 @@ for (const tab of document.querySelectorAll('.side-tab')) {
       btn.setAttribute('aria-selected', String(btn === tab));
     }
     byId('tab-cart').hidden = target !== 'cart';
+    byId('tab-explore').hidden = target !== 'explore';
     byId('tab-orders').hidden = target !== 'orders';
     byId('tab-account').hidden = target !== 'account';
     stopOrdersPolling();
+    if (target === 'explore') loadExplore(byId('explore-search')?.value ?? '');
     if (target === 'orders') {
       loadOrdersPanel();
       ordersTimer = setInterval(loadOrdersPanel, 5000);
@@ -644,7 +721,132 @@ for (const tab of document.querySelectorAll('.side-tab')) {
   });
 }
 byId('refresh-orders')?.addEventListener('click', loadOrdersPanel);
-byId('account-edit-profile')?.addEventListener('click', () => byId('profile-button').click());
+byId('genie-fab')?.addEventListener('click', () => {
+  const input = byId('message');
+  if (input && !byId('workspace').hidden) {
+    input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    input.focus();
+  } else {
+    byId('welcome')?.scrollIntoView({ behavior: 'smooth' });
+  }
+});
+byId('account-edit-profile')?.addEventListener('click', () => {
+  renderSavedAddresses();
+  byId('profile-button').click();
+});
+byId('profile-button')?.addEventListener('click', () => {
+  renderSavedAddresses();
+  if (profile && byId('pf-subtitle')) {
+    byId('pf-subtitle').textContent = `${profile.city} · ${profile.diet} · Default budget ₹${profile.budget}`;
+  }
+});
+
+for (const navBtn of document.querySelectorAll('.pf-nav-btn')) {
+  navBtn.addEventListener('click', async () => {
+    const section = navBtn.dataset.pf;
+    for (const btn of document.querySelectorAll('.pf-nav-btn')) {
+      btn.classList.toggle('active', btn === navBtn);
+    }
+    for (const panel of document.querySelectorAll('[data-pf-panel]')) {
+      panel.hidden = panel.dataset.pfPanel !== section;
+    }
+    if (section === 'addresses') renderSavedAddresses();
+    if (section === 'orders') {
+      const box = byId('pf-orders-list');
+      if (!box) return;
+      try {
+        const { orders } = await json('/orders');
+        box.replaceChildren();
+        if (!orders?.length) {
+          box.append(element('p', 'No orders yet.', 'muted fine'));
+          return;
+        }
+        for (const order of orders) {
+          const card = element('div', '', 'order-card');
+          const head = element('div', '', 'order-card-head');
+          head.append(element('strong', `₹${order.total}`));
+          head.append(element('span', order.status.replaceAll('_', ' '), 'badge'));
+          card.append(head);
+          card.append(element('p', order.items.map(i => `${i.quantity}× ${i.name}`).join(', ')));
+          const inv = element('a', 'View invoice', 'quiet invoice-link');
+          inv.href = `/api/orders/${order.id}/invoice`;
+          inv.target = '_blank';
+          inv.rel = 'noopener';
+          card.append(inv);
+          box.append(card);
+        }
+      } catch (error) {
+        box.replaceChildren(element('p', error.message, 'muted fine'));
+      }
+    }
+  });
+}
+
+function renderSavedAddresses() {
+  const list = byId('saved-address-list');
+  if (!list) return;
+  list.replaceChildren();
+  const saved = profile?.saved_addresses ?? [];
+  if (!saved.length) {
+    list.append(element('p', 'No saved addresses yet. Add Home, Work, or a friend’s address below.', 'muted fine'));
+    return;
+  }
+  saved.forEach((item, index) => {
+    const card = element('div', '', 'addr-card');
+    const info = element('div');
+    info.append(element('strong', item.label));
+    const details = [item.recipient, item.phone, item.address].filter(Boolean).join(' · ');
+    info.append(element('small', details));
+    const actions = element('div', '', 'account-actions');
+    const useBtn = element('button', 'Use', 'quiet');
+    useBtn.type = 'button';
+    useBtn.onclick = () => {
+      const form = byId('profile-form');
+      if (form?.elements?.address) form.elements.address.value = item.address;
+    };
+    const delBtn = element('button', 'Remove', 'quiet');
+    delBtn.type = 'button';
+    delBtn.onclick = async () => {
+      const next = saved.filter((_, i) => i !== index);
+      try {
+        profile = await json('/profile', { method: 'PUT', body: { ...profile, saved_addresses: next } });
+        renderSavedAddresses();
+      } catch (error) {
+        byId('profile-error').textContent = error.message;
+      }
+    };
+    actions.append(useBtn, delBtn);
+    card.append(info, actions);
+    list.append(card);
+  });
+}
+
+byId('add-address-btn')?.addEventListener('click', async () => {
+  const label = byId('addr-label').value.trim();
+  const addressText = byId('addr-text').value.trim();
+  if (!label || !addressText) {
+    byId('profile-error').textContent = 'Enter both an address label and full address.';
+    return;
+  }
+  byId('profile-error').textContent = '';
+  const entry = {
+    label,
+    address: addressText,
+    ...(byId('addr-recipient').value.trim() && { recipient: byId('addr-recipient').value.trim() }),
+    ...(byId('addr-phone').value.trim() && { phone: byId('addr-phone').value.trim() }),
+  };
+  const next = [...(profile?.saved_addresses ?? []), entry];
+  try {
+    profile = await json('/profile', { method: 'PUT', body: { ...profile, saved_addresses: next } });
+    byId('addr-label').value = '';
+    byId('addr-recipient').value = '';
+    byId('addr-phone').value = '';
+    byId('addr-text').value = '';
+    renderSavedAddresses();
+  } catch (error) {
+    byId('profile-error').textContent = error.message;
+  }
+});
 byId('account-connect-agent')?.addEventListener('click', () => byId('connect-agent').click());
 
 try {
@@ -659,6 +861,7 @@ try {
     if (btn) btn.hidden = !enabled;
   }).catch(() => {});
   await connect();
+  if (profile) document.querySelector('[data-tab="explore"]')?.click();
   if (profile && !messages.children.length) {
     function runPreferenceChatWizard() {
       const draft = {

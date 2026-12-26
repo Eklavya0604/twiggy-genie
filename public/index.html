@@ -6,6 +6,9 @@
   <title>Twiggy Genie · Food, your way</title>
   <link rel="icon" href="/images/favicon.ico" sizes="any">
   <link rel="icon" href="/images/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/app.js"></script>
 </head>
@@ -80,8 +83,15 @@
       <aside class="panel cart" aria-label="Cart, Orders and Account">
         <div class="side-tabs" role="tablist" aria-label="Workspace panels">
           <button type="button" class="side-tab" role="tab" data-tab="cart" aria-selected="true">Cart</button>
+          <button type="button" class="side-tab" role="tab" data-tab="explore" aria-selected="false">Menu</button>
           <button type="button" class="side-tab" role="tab" data-tab="orders" aria-selected="false">Orders</button>
           <button type="button" class="side-tab" role="tab" data-tab="account" aria-selected="false">Account</button>
+        </div>
+        <div id="tab-explore" hidden>
+          <p class="eyebrow">BROWSE RESTAURANTS</p>
+          <h2>Explore menus</h2>
+          <input id="explore-search" type="search" placeholder="Search restaurant or cuisine…">
+          <div id="explore-list" aria-live="polite"><p class="muted fine">Loading restaurants…</p></div>
         </div>
         <div id="tab-cart">
           <p class="eyebrow">LIVE CART</p>
@@ -117,6 +127,10 @@
       </aside>
     </section>
   </main>
+  <button type="button" id="genie-fab" class="genie-fab" title="Chat with Twiggy Genie">
+    <span aria-hidden="true">✨</span>
+    <span>Finish your craving · Ask Genie</span>
+  </button>
 
   <dialog id="agent-dialog" aria-labelledby="agent-title">
     <h2 id="agent-title">Connect an AI agent</h2>
@@ -159,13 +173,69 @@
     <label>Invite link <input id="group-url" readonly></label><p id="group-notice" role="status"></p>
     <div class="account-actions"><button id="make-invite">Create invite</button><button id="end-invite" class="quiet">Close invite</button><button id="group-close" class="quiet">Done</button></div>
   </dialog>
-  <dialog id="profile-dialog">
-    <form id="profile-form">
-      <h2>Delivery profile</h2>
-      <div class="preferences" id="edit-profile"></div>
-      <p id="profile-error" role="alert"></p>
-      <div class="account-actions"><button type="submit">Save profile</button><button type="button" id="profile-close" class="quiet">Close</button></div>
-    </form>
+  <dialog id="profile-dialog" aria-label="Account Profile">
+    <div class="pf-banner">
+      <div class="pf-identity">
+        <div class="pf-avatar" aria-hidden="true">T</div>
+        <div>
+          <h2 id="pf-title">My Account</h2>
+          <p id="pf-subtitle" class="pf-sub">Manage preferences, addresses &amp; orders</p>
+        </div>
+      </div>
+      <button type="button" id="profile-close" class="quiet">Close</button>
+    </div>
+    <div class="pf-layout">
+      <nav class="pf-nav" aria-label="Profile sections">
+        <p class="pf-group">ACCOUNT</p>
+        <button type="button" class="pf-nav-btn active" data-pf="preferences">Profile &amp; Preferences</button>
+        <button type="button" class="pf-nav-btn" data-pf="addresses">My Addresses</button>
+        <p class="pf-group">ONLINE ORDERING</p>
+        <button type="button" class="pf-nav-btn" data-pf="orders">Order History</button>
+        <p class="pf-group">SUPPORT</p>
+        <button type="button" class="pf-nav-btn" data-pf="support">Help &amp; Support</button>
+      </nav>
+      <div class="pf-content">
+        <section data-pf-panel="preferences">
+          <form id="profile-form">
+            <h3>Profile &amp; Preferences</h3>
+            <div class="preferences" id="edit-profile"></div>
+            <p id="profile-error" role="alert"></p>
+            <div class="account-actions"><button type="submit">Save preferences</button></div>
+          </form>
+        </section>
+        <section data-pf-panel="addresses" hidden>
+          <h3>My Addresses</h3>
+          <p class="muted fine">Save Home, Work, or a friend’s address with recipient name &amp; phone.</p>
+          <div id="saved-address-list"></div>
+          <div class="addr-add-grid">
+            <input id="addr-label" placeholder="Label (e.g. Home, Friend - Rahul)" maxlength="60">
+            <input id="addr-recipient" placeholder="Recipient name (optional)" maxlength="80">
+            <input id="addr-phone" placeholder="Phone (optional)" maxlength="20">
+            <input id="addr-text" placeholder="Full delivery address" maxlength="250">
+          </div>
+          <button type="button" id="add-address-btn" class="quiet">+ Save address</button>
+        </section>
+        <section data-pf-panel="orders" hidden>
+          <h3>Order History</h3>
+          <div id="pf-orders-list"><p class="muted fine">Loading orders…</p></div>
+        </section>
+        <section data-pf-panel="support" hidden>
+          <h3>Help &amp; Support</h3>
+          <div class="pf-support-card">
+            <strong>Ordering &amp; Cancellation</strong>
+            <p class="muted fine">Orders can be cancelled before they go out for delivery. Every placed order has a printable PDF invoice in Order History.</p>
+          </div>
+          <div class="pf-support-card">
+            <strong>Connect AI Clients (MCP)</strong>
+            <p class="muted fine">Use OAuth 2.1 or a personal token from <strong>Connect an AI agent</strong> to order from Claude, OpenCode, or n8n.</p>
+          </div>
+          <div class="pf-support-card">
+            <strong>Demo Notice</strong>
+            <p class="muted fine">All orders on Twiggy Genie are simulated for demonstration — no real payment is charged.</p>
+          </div>
+        </section>
+      </div>
+    </div>
   </dialog>
   <template id="preferences-template">
     <label>City <select name="city" required></select></label>
