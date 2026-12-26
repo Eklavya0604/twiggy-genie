@@ -3,7 +3,7 @@ import { createOllamaModel } from './ollama.js';
 
 const decisionSchema = z.union([
   z.strictObject({ action: z.literal('reply'), text: z.string().max(4000) }),
-  z.strictObject({ action: z.string().min(1).max(64).refine(value => value !== 'reply'), args: z.record(z.string(), z.unknown()) }),
+  z.strictObject({ action: z.string().min(1).max(64).refine(value => value !== 'reply'), args: z.record(z.string(), z.unknown()).default({}) }),
 ]);
 
 const DEFAULT_ORDER = ['gemini', 'groq', 'openai', 'openrouter', 'ollama'];
@@ -25,16 +25,17 @@ function formatPrompt(messages, tools) {
 }
 
 function finalizeDecision(raw, tools, onText) {
-  const next = decisionSchema.parse(JSON.parse(raw));
+  const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  const next = decisionSchema.parse(JSON.parse(cleaned));
   if (next.action === 'reply') {
     if (next.text) onText(next.text);
     return { role: 'assistant', content: next.text };
   }
-  if (!tools.some(tool => tool.function.name === next.action)) throw new Error('Unexpected model action.');
+  if (!tools.some(tool => tool.function.name === next.action)) throw new Error(`Unexpected model action: ${next.action}`);
   return { role: 'assistant', content: '', tool_calls: [{ function: { name: next.action, arguments: next.args } }] };
 }
 
-export function createGeminiModel({ apiKey, model = 'gemini-2.5-flash' }) {
+export function createGeminiModel({ apiKey, model = 'gemini-3.5-flash-lite' }) {
   return async (messages, tools, onText, signal) => {
     const prompt = formatPrompt(messages, tools);
     const system = prompt.filter(m => m.role === 'system').map(m => m.content).join('\n\n');
@@ -49,7 +50,7 @@ export function createGeminiModel({ apiKey, model = 'gemini-2.5-flash' }) {
       body: JSON.stringify({
         ...(system && { systemInstruction: { parts: [{ text: system }] } }),
         contents,
-        generationConfig: { temperature: 0, maxOutputTokens: 512, responseMimeType: 'application/json' },
+        generationConfig: { temperature: 0, maxOutputTokens: 1024, responseMimeType: 'application/json' },
       }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(45_000)]),
     });
@@ -80,7 +81,7 @@ export function createOpenAICompatibleModel({ name, endpoint, apiKey, model, ext
         model,
         messages: prompt,
         temperature: 0,
-        max_tokens: 512,
+        max_tokens: 1024,
         response_format: { type: 'json_object' },
       }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(45_000)]),
@@ -115,7 +116,7 @@ export function createFallbackModel(providers) {
         return await run(messages, tools, guardedOnText, signal);
       } catch (error) {
         lastError = error;
-        console.warn(`LLM provider "${name}" failed${error.status ? ` (HTTP ${error.status})` : ''}; ${streamed ? 'stopping stream' : 'trying next provider'}.`);
+        console.warn(`LLM provider "${name}" failed${error.status ? ` (HTTP ${error.status})` : ''} (${error.message}); ${streamed ? 'stopping stream' : 'trying next provider'}.`);
         if (streamed || signal?.aborted) throw error;
       }
     }
