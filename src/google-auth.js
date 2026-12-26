@@ -25,7 +25,16 @@ export function mountGoogleAuth(app, store, now = Date.now) {
   app.get('/api/auth/google', (req, res) => {
     const state = randomBytes(24).toString('base64url');
     const redirectUri = `${originOf(req)}/api/auth/google/callback`;
+    const returnTo = typeof req.query.return_to === 'string' && req.query.return_to.startsWith('/oauth/authorize?')
+      ? req.query.return_to : '/';
     res.cookie(STATE_COOKIE, state, {
+      httpOnly: true,
+      secure: req.secure || process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/api/auth/google',
+      maxAge: 10 * 60_000,
+    });
+    res.cookie('twiggy_google_return', encodeURIComponent(returnTo), {
       httpOnly: true,
       secure: req.secure || process.env.NODE_ENV === 'production',
       sameSite: 'lax',
@@ -88,8 +97,11 @@ export function mountGoogleAuth(app, store, now = Date.now) {
           preferences_set: false,
         }, session, email, null);
       }
+      const savedReturn = readCookie(req, 'twiggy_google_return');
+      res.clearCookie('twiggy_google_return', { path: '/api/auth/google' });
+      const target = savedReturn ? decodeURIComponent(savedReturn) : '/';
       res.cookie('twiggy_session', session.token, { ...cookieOptions(req), maxAge: session.expiresAt - now() });
-      return res.redirect(302, '/');
+      return res.redirect(302, target.startsWith('/oauth/authorize?') ? target : '/');
     } catch {
       return res.redirect(302, '/?auth_error=google_failed');
     }

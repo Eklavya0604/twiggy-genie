@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import express from 'express';
 import { z } from 'zod';
-import { createCredential, verifyPassword } from './auth.js';
+import { createCredential, hashToken, verifyPassword } from './auth.js';
 
 const CODE_TTL = 5 * 60_000;
 const registerSchema = z.object({
@@ -27,11 +27,18 @@ function safeEqual(a, b) {
   return bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
 }
 
-function authorizePage({ clientName, params, error = '' }) {
+function sessionUser(req, store) {
+  const token = /(?:^|;\s*)twiggy_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(req.get('cookie') ?? '')?.[1];
+  return token ? store.authenticate(hashToken(token)) : null;
+}
+
+function authorizePage({ clientName, params, error = '', signedIn = false, googleEnabled = false }) {
   const hidden = Object.entries(params)
     .filter(([, value]) => value !== undefined && value !== '')
     .map(([key, value]) => `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`)
     .join('');
+  const returnQuery = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== '')).toString();
+  const googleHref = `/api/auth/google?return_to=${encodeURIComponent(`/oauth/authorize?${returnQuery}`)}`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -45,14 +52,18 @@ function authorizePage({ clientName, params, error = '' }) {
     <section class="auth panel">
       <p class="eyebrow">TWIGGY GENIE · MCP AUTHORIZATION</p>
       <h1>Connect ${escapeHtml(clientName)}</h1>
-      <p class="muted">Sign in to grant this AI client access to your Twiggy ordering tools.</p>
+      <p class="muted">${signedIn
+        ? 'You are signed in. Approve to grant this AI client access to your Twiggy ordering tools.'
+        : 'Sign in to grant this AI client access to your Twiggy ordering tools.'}</p>
       ${error ? `<p role="alert">${escapeHtml(error)}</p>` : ''}
       <form method="post" action="/oauth/authorize">
         ${hidden}
+        ${signedIn ? '' : `
         <label>Email <input name="email" type="email" autocomplete="email" required></label>
-        <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" required></label>`}
         <button type="submit">Approve &amp; Connect</button>
       </form>
+      ${!signedIn && googleEnabled ? `<a class="quiet" href="${escapeHtml(googleHref)}">Continue with Google</a>` : ''}
       <p class="fine muted">You can revoke this connection anytime under Connect an AI agent in Twiggy Genie.</p>
     </section>
   </main>
@@ -139,7 +150,10 @@ export function mountOAuth(app, store, now = Date.now) {
       code_challenge_method: req.query.code_challenge_method,
       state: req.query.state ?? '',
     };
-    res.set('Cache-Control', 'no-store').type('html').send(authorizePage({ clientName: client.client_name, params }));
+    const signedIn = Boolean(sessionUser(req, store));
+    const googleEnabled = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+    res.set('Cache-Control', 'no-store').type('html')
+      .send(authorizePage({ clientName: client.client_name, params, signedIn, googleEnabled }));
   });
 
   app.post('/oauth/authorize', urlEncoded, async (req, res) => {
@@ -153,17 +167,22 @@ export function mountOAuth(app, store, now = Date.now) {
       code_challenge_method: req.body.code_challenge_method,
       state: req.body.state ?? '',
     };
-    const email = String(req.body.email ?? '').trim().toLowerCase();
-    const password = String(req.body.password ?? '');
-    const row = email && store.credentialsFor(email);
-    if (!await verifyPassword(password, row?.password_hash)) {
-      return res.status(401).set('Cache-Control', 'no-store').type('html')
-        .send(authorizePage({ clientName: client.client_name, params, error: 'Email or password is incorrect.' }));
+    let userId = sessionUser(req, store)?.id;
+    if (!userId) {
+      const email = String(req.body.email ?? '').trim().toLowerCase();
+      const password = String(req.body.password ?? '');
+      const row = email && store.credentialsFor(email);
+      if (!await verifyPassword(password, row?.password_hash)) {
+        const googleEnabled = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+        return res.status(401).set('Cache-Control', 'no-store').type('html')
+          .send(authorizePage({ clientName: client.client_name, params, error: 'Email or password is incorrect.', googleEnabled }));
+      }
+      userId = row.id;
     }
     pruneCodes();
     const code = randomBytes(32).toString('base64url');
     codes.set(code, {
-      userId: row.id,
+      userId,
       clientId: client.client_id,
       clientName: client.client_name,
       redirectUri: req.body.redirect_uri,
