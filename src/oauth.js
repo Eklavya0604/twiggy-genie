@@ -1,0 +1,198 @@
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import express from 'express';
+import { z } from 'zod';
+import { createCredential, verifyPassword } from './auth.js';
+
+const CODE_TTL = 5 * 60_000;
+const registerSchema = z.object({
+  client_name: z.string().trim().min(1).max(120).default('MCP Client'),
+  redirect_uris: z.array(z.string().url()).min(1).max(10),
+});
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+function originOf(req) {
+  return `${req.protocol}://${req.get('host')}`;
+}
+
+function s256(verifier) {
+  return createHash('sha256').update(verifier).digest('base64url');
+}
+
+function safeEqual(a, b) {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  return bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
+}
+
+function authorizePage({ clientName, params, error = '' }) {
+  const hidden = Object.entries(params)
+    .filter(([, value]) => value !== undefined && value !== '')
+    .map(([key, value]) => `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`)
+    .join('');
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Authorize ${escapeHtml(clientName)} · Twiggy Genie</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="welcome">
+    <section class="auth panel">
+      <p class="eyebrow">TWIGGY GENIE · MCP AUTHORIZATION</p>
+      <h1>Connect ${escapeHtml(clientName)}</h1>
+      <p class="muted">Sign in to grant this AI client access to your Twiggy ordering tools.</p>
+      ${error ? `<p role="alert">${escapeHtml(error)}</p>` : ''}
+      <form method="post" action="/oauth/authorize">
+        ${hidden}
+        <label>Email <input name="email" type="email" autocomplete="email" required></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit">Approve &amp; Connect</button>
+      </form>
+      <p class="fine muted">You can revoke this connection anytime under Connect an AI agent in Twiggy Genie.</p>
+    </section>
+  </main>
+</body>
+</html>`;
+}
+
+export function mountOAuth(app, store, now = Date.now) {
+  const clients = new Map();
+  const codes = new Map();
+  const urlEncoded = express.urlencoded({ extended: false, limit: '16kb' });
+
+  function pruneCodes() {
+    const time = now();
+    for (const [code, entry] of codes) {
+      if (entry.expiresAt <= time) codes.delete(code);
+    }
+  }
+
+  function validateAuthParams(source) {
+    const client = clients.get(source.client_id);
+    if (!client) return { error: 'Unknown client_id. Register the client first via /oauth/register.' };
+    if (source.response_type !== 'code') return { error: 'Only response_type=code is supported.' };
+    if (!source.redirect_uri || !client.redirect_uris.includes(source.redirect_uri)) {
+      return { error: 'Invalid or unregistered redirect_uri.' };
+    }
+    if (!source.code_challenge || source.code_challenge_method !== 'S256') {
+      return { error: 'PKCE with code_challenge_method=S256 is required.' };
+    }
+    return { client };
+  }
+
+  app.get('/.well-known/oauth-protected-resource', (req, res) => {
+    const origin = originOf(req);
+    res.json({
+      resource: `${origin}/mcp`,
+      authorization_servers: [origin],
+      bearer_methods_supported: ['header'],
+    });
+  });
+
+  app.get('/.well-known/oauth-authorization-server', (req, res) => {
+    const origin = originOf(req);
+    res.json({
+      issuer: origin,
+      authorization_endpoint: `${origin}/oauth/authorize`,
+      token_endpoint: `${origin}/oauth/token`,
+      registration_endpoint: `${origin}/oauth/register`,
+      response_types_supported: ['code'],
+      grant_types_supported: ['authorization_code'],
+      code_challenge_methods_supported: ['S256'],
+      token_endpoint_auth_methods_supported: ['none'],
+    });
+  });
+
+  app.post('/oauth/register', (req, res) => {
+    const parsed = registerSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'invalid_client_metadata', error_description: 'Provide a client_name and valid redirect_uris.' });
+    }
+    if (clients.size >= 500) {
+      const oldest = clients.keys().next().value;
+      if (oldest) clients.delete(oldest);
+    }
+    const client_id = randomUUID();
+    const record = {
+      client_id,
+      client_name: parsed.data.client_name,
+      redirect_uris: parsed.data.redirect_uris,
+      token_endpoint_auth_method: 'none',
+    };
+    clients.set(client_id, record);
+    return res.status(201).json(record);
+  });
+
+  app.get('/oauth/authorize', (req, res) => {
+    const { client, error } = validateAuthParams(req.query);
+    if (error) return res.status(400).type('text/plain').send(error);
+    const params = {
+      response_type: req.query.response_type,
+      client_id: req.query.client_id,
+      redirect_uri: req.query.redirect_uri,
+      code_challenge: req.query.code_challenge,
+      code_challenge_method: req.query.code_challenge_method,
+      state: req.query.state ?? '',
+    };
+    res.set('Cache-Control', 'no-store').type('html').send(authorizePage({ clientName: client.client_name, params }));
+  });
+
+  app.post('/oauth/authorize', urlEncoded, async (req, res) => {
+    const { client, error } = validateAuthParams(req.body ?? {});
+    if (error) return res.status(400).type('text/plain').send(error);
+    const params = {
+      response_type: req.body.response_type,
+      client_id: req.body.client_id,
+      redirect_uri: req.body.redirect_uri,
+      code_challenge: req.body.code_challenge,
+      code_challenge_method: req.body.code_challenge_method,
+      state: req.body.state ?? '',
+    };
+    const email = String(req.body.email ?? '').trim().toLowerCase();
+    const password = String(req.body.password ?? '');
+    const row = email && store.credentialsFor(email);
+    if (!await verifyPassword(password, row?.password_hash)) {
+      return res.status(401).set('Cache-Control', 'no-store').type('html')
+        .send(authorizePage({ clientName: client.client_name, params, error: 'Email or password is incorrect.' }));
+    }
+    pruneCodes();
+    const code = randomBytes(32).toString('base64url');
+    codes.set(code, {
+      userId: row.id,
+      clientId: client.client_id,
+      clientName: client.client_name,
+      redirectUri: req.body.redirect_uri,
+      codeChallenge: req.body.code_challenge,
+      expiresAt: now() + CODE_TTL,
+    });
+    const target = new URL(req.body.redirect_uri);
+    target.searchParams.set('code', code);
+    if (params.state) target.searchParams.set('state', params.state);
+    return res.redirect(302, target.toString());
+  });
+
+  app.post('/oauth/token', urlEncoded, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    pruneCodes();
+    const { grant_type, code, redirect_uri, client_id, code_verifier } = req.body ?? {};
+    if (grant_type !== 'authorization_code') {
+      return res.status(400).json({ error: 'unsupported_grant_type' });
+    }
+    const entry = code && codes.get(code);
+    if (!entry) return res.status(400).json({ error: 'invalid_grant' });
+    codes.delete(code);
+    if (entry.clientId !== client_id || entry.redirectUri !== redirect_uri || !code_verifier
+      || !safeEqual(s256(String(code_verifier)), entry.codeChallenge)) {
+      return res.status(400).json({ error: 'invalid_grant' });
+    }
+    const credential = createCredential();
+    const metadata = store.issueAgentToken({ id: entry.userId }, `${entry.clientName} (OAuth)`, credential);
+    const expires_in = Math.max(1, Math.floor((metadata.expires_at - now()) / 1000));
+    return res.json({ access_token: credential.token, token_type: 'Bearer', expires_in });
+  });
+}

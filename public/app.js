@@ -511,17 +511,39 @@ const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
 if (Recognition) {
   const dictate = byId('dictate');
   dictate.hidden = false;
+  let activeRecognition = null;
+  const reset = () => {
+    activeRecognition = null;
+    dictate.setAttribute('aria-pressed', 'false');
+    dictate.title = 'Voice command';
+    dictate.classList.remove('recording');
+  };
   dictate.addEventListener('click', () => {
+    if (activeRecognition) {
+      activeRecognition.stop();
+      return;
+    }
     const recognition = new Recognition();
     recognition.lang = 'en-IN';
+    recognition.interimResults = true;
+    activeRecognition = recognition;
+    dictate.setAttribute('aria-pressed', 'true');
+    dictate.title = 'Stop listening';
+    dictate.classList.add('recording');
     recognition.onresult = event => {
-      byId('message').value = event.results[0][0].transcript.slice(0, 1000);
+      const transcript = [...event.results].map(r => r[0].transcript).join(' ').trim();
+      byId('message').value = transcript.slice(0, 1000);
       byId('message').focus();
     };
-    recognition.onerror = () => append(element('p', 'Dictation unavailable. Type your message instead.', 'muted'));
-    recognition.onend = () => { dictate.disabled = false; dictate.textContent = 'Dictate'; };
-    dictate.disabled = true;
-    dictate.textContent = 'Listening…';
+    recognition.onerror = event => {
+      const reasons = {
+        'not-allowed': 'Microphone permission denied. Allow mic access in your browser.',
+        'no-speech': 'No speech detected. Try speaking closer to the mic.',
+        network: 'Speech recognition network error. Type your message instead.',
+      };
+      append(element('p', reasons[event.error] ?? 'Voice command unavailable. Type your message instead.', 'muted'));
+    };
+    recognition.onend = reset;
     recognition.start();
   });
 }
@@ -529,6 +551,95 @@ byId('speech-control').hidden = !('speechSynthesis' in window);
 for (const button of document.querySelectorAll('[data-prompt]')) {
   button.addEventListener('click', () => send(button.dataset.prompt));
 }
+
+async function loadOrdersPanel() {
+  const list = byId('orders-list');
+  if (!list) return;
+  try {
+    const { orders } = await json('/orders');
+    list.replaceChildren();
+    if (!orders?.length) {
+      list.append(element('p', 'No orders yet. Ask Genie to find a meal!', 'muted fine'));
+      return;
+    }
+    for (const order of orders) {
+      const card = element('div', '', 'order-card');
+      const head = element('div', '', 'order-card-head');
+      head.append(element('strong', `₹${order.total}`));
+      const badgeClass = order.status === 'CANCELLED' ? 'badge cancelled'
+        : order.status === 'DELIVERED' ? 'badge delivered' : 'badge';
+      head.append(element('span', order.status.replaceAll('_', ' '), badgeClass));
+      card.append(head);
+      const summary = order.items.map(i => `${i.quantity}× ${i.name}`).join(', ');
+      card.append(element('p', summary));
+      card.append(element('p', `${order.eta_minutes} min ETA · ${new Date(order.placed_at).toLocaleString()}`, 'muted'));
+      if (['PLACED', 'ACCEPTED', 'PREPARING'].includes(order.status)) {
+        const cancel = element('button', 'Cancel order', 'quiet');
+        cancel.type = 'button';
+        cancel.onclick = async () => {
+          cancel.disabled = true;
+          try {
+            await json(`/orders/${order.id}/cancel`, { method: 'POST' });
+            await loadOrdersPanel();
+          } catch (error) {
+            card.append(element('p', error.message, 'muted'));
+          }
+        };
+        card.append(cancel);
+      }
+      list.append(card);
+    }
+  } catch (error) {
+    list.replaceChildren(element('p', error.message || 'Could not load orders.', 'muted fine'));
+  }
+}
+
+function renderAccountPanel() {
+  const box = byId('account-summary');
+  if (!box) return;
+  box.replaceChildren();
+  const rows = [
+    ['City', profile?.city ?? '—'],
+    ['Diet', profile?.diet ?? '—'],
+    ['Allergens', profile?.allergens?.length ? profile.allergens.join(', ') : 'None'],
+    ['Default budget', profile?.budget ? `₹${profile.budget}` : '—'],
+    ['Address', profile?.address?.label ?? '—'],
+  ];
+  for (const [label, value] of rows) {
+    const row = element('div', '', 'account-stat');
+    row.append(element('span', label, 'muted'), element('strong', String(value)));
+    box.append(row);
+  }
+}
+
+let ordersTimer = null;
+function stopOrdersPolling() {
+  if (ordersTimer) {
+    clearInterval(ordersTimer);
+    ordersTimer = null;
+  }
+}
+
+for (const tab of document.querySelectorAll('.side-tab')) {
+  tab.addEventListener('click', () => {
+    const target = tab.dataset.tab;
+    for (const btn of document.querySelectorAll('.side-tab')) {
+      btn.setAttribute('aria-selected', String(btn === tab));
+    }
+    byId('tab-cart').hidden = target !== 'cart';
+    byId('tab-orders').hidden = target !== 'orders';
+    byId('tab-account').hidden = target !== 'account';
+    stopOrdersPolling();
+    if (target === 'orders') {
+      loadOrdersPanel();
+      ordersTimer = setInterval(loadOrdersPanel, 5000);
+    }
+    if (target === 'account') renderAccountPanel();
+  });
+}
+byId('refresh-orders')?.addEventListener('click', loadOrdersPanel);
+byId('account-edit-profile')?.addEventListener('click', () => byId('profile-button').click());
+byId('account-connect-agent')?.addEventListener('click', () => byId('connect-agent').click());
 
 try {
   const config = await json('/cities');

@@ -7,6 +7,7 @@ import { cityCenters, getMenu, searchRestaurants } from './catalogue.js';
 import { CommerceError } from './errors.js';
 import { browserToken, cookieOptions, createCredential, createSession, hashPassword, hashToken, requireBearer, verifyPassword } from './auth.js';
 import { mcpHandler } from './mcp.js';
+import { mountOAuth } from './oauth.js';
 import { genieHandler } from './genie.js';
 import { createOllamaModel } from './ollama.js';
 
@@ -61,6 +62,7 @@ export function createApp(store, {
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
   app.get('/api/cities', (_req, res) => res.json({ cities: cityCenters, demo_enabled: enableEval }));
   app.get('/api/shared', (req, res) => res.json(store.readShare(schemas.capability.parse(req.get('X-Twiggy-Share')))));
+  mountOAuth(app, store, now);
   app.all('/mcp', requireBearer(store, { allowAgent: true }), perAccount(240), mcpHandler(store, mcpAllowedOrigins));
 
   app.post('/api/auth/signup', authLimit, async (req, res) => {
@@ -152,6 +154,7 @@ export function createApp(store, {
     res.json(store.changeCart(req.user, schemas.editItem.parse(req.body), 'set'));
   });
   app.post('/api/orders/preview', (req, res) => res.json(store.previewOrder(req.user)));
+  app.get('/api/orders', (req, res) => res.json({ orders: store.listOrders(req.user) }));
   app.post('/api/orders', (req, res) => {
     const result = store.placeOrder(req.user, schemas.place.parse(req.body).confirmation_id);
     res.status(result.status === 'PLACED' ? 201 : 200).json(result);

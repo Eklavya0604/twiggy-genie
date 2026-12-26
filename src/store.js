@@ -423,6 +423,11 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
     changeCart,
     previewOrder,
     placeOrder,
+    listOrders: user => {
+      const time = now();
+      return all('SELECT * FROM orders WHERE user_id = ? ORDER BY placed_at DESC LIMIT 30', user.id)
+        .map(row => orderView(row, time));
+    },
     trackOrder: (user, id) => orderView(getOrderRow(user.id, id), now()),
     cancelOrder,
   };

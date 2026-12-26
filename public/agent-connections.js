@@ -46,8 +46,17 @@ export function setupAgentConnections(api) {
 
   byId('connect-agent').onclick = async () => {
     const current = ++view;
+    const mcpUrl = new URL('/mcp', location.origin).href;
     forgetSecret();
-    byId('agent-url').value = new URL('/mcp', location.origin).href;
+    byId('agent-url').value = mcpUrl;
+    byId('agent-config').textContent = JSON.stringify({
+      mcpServers: {
+        twiggy: {
+          command: 'npx',
+          args: ['-y', 'mcp-remote', mcpUrl, '--header', 'Authorization: Bearer <YOUR_TOKEN>'],
+        },
+      },
+    }, null, 2);
     byId('agent-name').value = '';
     byId('generate-agent').disabled = false;
     notice.textContent = '';
@@ -84,6 +93,14 @@ export function setupAgentConnections(api) {
       }
     };
   }
+  byId('copy-agent-config').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(byId('agent-config').textContent);
+      notice.textContent = 'Claude Desktop config copied.';
+    } catch {
+      notice.textContent = 'Select the config block and copy it manually.';
+    }
+  };
   byId('agent-done').onclick = () => dialog.close();
   dialog.onclose = () => { view++; forgetSecret(); list.replaceChildren(); };
 }

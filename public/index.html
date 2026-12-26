@@ -61,23 +61,49 @@
         <form id="chat-form" class="composer">
           <label class="sr-only" for="message">Message Genie</label>
           <input id="message" name="message" placeholder="Try “compare spicy meals within 30 minutes”" maxlength="1000" autocomplete="off" required>
-          <button type="button" id="dictate" class="quiet" hidden>Dictate</button>
+          <button type="button" id="dictate" class="quiet" aria-label="Voice command" title="Voice command" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5"/><path d="M8 22h8"/></svg></button>
           <button id="send" type="submit">Send</button>
         </form>
         <p class="muted fine">Genie waits for you to confirm before placing an order.</p>
         <label id="speech-control" hidden><span><input type="checkbox" id="speak"> Read replies aloud</span></label>
       </section>
-      <aside class="panel cart" aria-labelledby="cart-title">
-        <p class="eyebrow">LIVE CART</p>
-        <h2 id="cart-title">Your order</h2>
-        <div id="cart-lines" aria-live="polite"></div>
-        <button type="button" id="group-invite" class="quiet">Invite friends to add dishes</button>
-        <section id="group-panel" hidden>
-          <h3>Group order</h3>
-          <p id="group-info"></p>
-          <label>Dish to contribute <select id="group-dish"></select></label>
-          <button id="group-add" type="button">Add one to group</button>
-        </section>
+      <aside class="panel cart" aria-label="Cart, Orders and Account">
+        <div class="side-tabs" role="tablist" aria-label="Workspace panels">
+          <button type="button" class="side-tab" role="tab" data-tab="cart" aria-selected="true">Cart</button>
+          <button type="button" class="side-tab" role="tab" data-tab="orders" aria-selected="false">Orders</button>
+          <button type="button" class="side-tab" role="tab" data-tab="account" aria-selected="false">Account</button>
+        </div>
+        <div id="tab-cart">
+          <p class="eyebrow">LIVE CART</p>
+          <h2 id="cart-title">Your order</h2>
+          <div id="cart-lines" aria-live="polite"></div>
+          <button type="button" id="group-invite" class="quiet">Invite friends to add dishes</button>
+          <section id="group-panel" hidden>
+            <h3>Group order</h3>
+            <p id="group-info"></p>
+            <label>Dish to contribute <select id="group-dish"></select></label>
+            <button id="group-add" type="button">Add one to group</button>
+          </section>
+        </div>
+        <div id="tab-orders" hidden>
+          <div class="order-card-head">
+            <div>
+              <p class="eyebrow">ORDER HISTORY</p>
+              <h2>My orders</h2>
+            </div>
+            <button type="button" id="refresh-orders" class="quiet">Refresh</button>
+          </div>
+          <div id="orders-list" aria-live="polite"><p class="muted fine">No orders yet.</p></div>
+        </div>
+        <div id="tab-account" hidden>
+          <p class="eyebrow">MY ACCOUNT</p>
+          <h2>Preferences</h2>
+          <div id="account-summary"></div>
+          <div class="account-actions-stack">
+            <button type="button" id="account-edit-profile">Edit delivery profile</button>
+            <button type="button" id="account-connect-agent" class="quiet">Connect an AI agent</button>
+          </div>
+        </div>
       </aside>
     </section>
   </main>
@@ -96,6 +122,14 @@
       <button type="button" id="copy-agent-token">Copy token</button>
     </div>
     <p class="fine muted">This agent can use the ordering tools on your account. Revoke its token to disconnect it.</p>
+    <details>
+      <summary>Setup guide (Claude Desktop &amp; other clients)</summary>
+      <p class="fine muted"><strong>Generic Streamable HTTP:</strong> paste the URL above, choose Streamable HTTP, and set header <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+      <p class="fine muted"><strong>Claude Desktop:</strong> add this to <code>claude_desktop_config.json</code> (replace <code>&lt;YOUR_TOKEN&gt;</code>) and restart Claude Desktop:</p>
+      <pre id="agent-config" class="fine"></pre>
+      <button type="button" id="copy-agent-config" class="quiet">Copy Claude config</button>
+      <p class="fine muted"><strong>Verify via MCP Inspector:</strong> run <code>npx --yes @modelcontextprotocol/inspector --cli &lt;url&gt; --transport http --method tools/list --header &quot;Authorization: Bearer &lt;token&gt;&quot;</code>.</p>
+    </details>
     <h3>Your connections</h3>
     <div id="agent-connections"></div>
     <p id="agent-notice" role="status"></p>
