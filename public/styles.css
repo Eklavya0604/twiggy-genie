@@ -241,6 +241,18 @@ details label { margin: .5rem 0; }
 }
 .badge.cancelled { background: #fee2e2; color: #991b1b; }
 .badge.delivered { background: #d1fae5; color: #065f46; }
+.order-timeline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .2rem; margin: .55rem 0 .4rem; }
+.tl-step { display: flex; flex-direction: column; align-items: center; gap: .25rem; position: relative; text-align: center; }
+.tl-step:not(:last-child)::after {
+  content: ""; position: absolute; top: 5px; left: 50%; width: 100%; height: 2px;
+  background: #d4e4d9; z-index: 0;
+}
+.tl-step.done:not(:last-child)::after { background: var(--accent); }
+.tl-dot { width: 12px; height: 12px; border-radius: 50%; background: #d4e4d9; z-index: 1; transition: background .2s, box-shadow .2s; }
+.tl-step.done .tl-dot { background: var(--accent); }
+.tl-step.current .tl-dot { box-shadow: 0 0 0 4px #bbf7d0; }
+.tl-step small { font-size: .64rem; color: var(--muted); line-height: 1.1; }
+.tl-step.done small { color: #14532d; font-weight: 700; }
 .account-stat { display: flex; justify-content: space-between; padding: .48rem 0; border-bottom: 1px solid #ebf2ed; font-size: .88rem; gap: .75rem; }
 .account-stat strong { color: #14532d; text-align: right; }
 .account-actions-stack { display: grid; gap: .5rem; margin-top: .9rem; }

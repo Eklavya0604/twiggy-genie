@@ -757,6 +757,25 @@ for (const button of document.querySelectorAll('[data-prompt]')) {
   button.addEventListener('click', () => send(button.dataset.prompt));
 }
 
+const TIMELINE_STAGES = [
+  ['PLACED', 'Placed'],
+  ['ACCEPTED', 'Accepted'],
+  ['PREPARING', 'Preparing'],
+  ['OUT_FOR_DELIVERY', 'On way'],
+  ['DELIVERED', 'Delivered'],
+];
+
+function buildOrderTimeline(status) {
+  const wrap = element('div', undefined, 'order-timeline');
+  const activeIdx = TIMELINE_STAGES.findIndex(([key]) => key === status);
+  TIMELINE_STAGES.forEach(([, label], idx) => {
+    const step = element('div', undefined, `tl-step${idx <= activeIdx ? ' done' : ''}${idx === activeIdx ? ' current' : ''}`);
+    step.append(element('span', undefined, 'tl-dot'), element('small', label));
+    wrap.append(step);
+  });
+  return wrap;
+}
+
 async function loadOrdersPanel() {
   const list = byId('orders-list');
   if (!list) return;
@@ -777,6 +796,7 @@ async function loadOrdersPanel() {
       card.append(head);
       const summary = order.items.map(i => `${i.quantity}× ${i.name}`).join(', ');
       card.append(element('p', summary));
+      if (order.status !== 'CANCELLED') card.append(buildOrderTimeline(order.status));
       card.append(element('p', `${order.eta_minutes} min ETA · ${new Date(order.placed_at).toLocaleString()}`, 'muted'));
       const actions = element('div', '', 'account-actions');
       const invoice = element('a', 'View invoice', 'quiet invoice-link');
