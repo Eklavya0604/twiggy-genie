@@ -28,7 +28,9 @@ function safeEqual(a, b) {
 }
 
 function sessionUser(req, store) {
-  const token = /(?:^|;\s*)twiggy_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(req.get('cookie') ?? '')?.[1];
+  const cookie = req.get('cookie') ?? '';
+  const token = /(?:^|;\s*)twiggy_oauth_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(cookie)?.[1]
+    ?? /(?:^|;\s*)twiggy_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(cookie)?.[1];
   return token ? store.authenticate(hashToken(token)) : null;
 }
 
@@ -150,6 +152,25 @@ export function mountOAuth(app, store, now = Date.now) {
       code_challenge_method: req.query.code_challenge_method,
       state: req.query.state ?? '',
     };
+    const oauthCookieToken = /(?:^|;\s*)twiggy_oauth_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(req.get('cookie') ?? '')?.[1];
+    const oauthUser = oauthCookieToken ? store.authenticate(hashToken(oauthCookieToken)) : null;
+    if (oauthUser) {
+      res.clearCookie('twiggy_oauth_session', { path: '/oauth/authorize' });
+      pruneCodes();
+      const code = randomBytes(32).toString('base64url');
+      codes.set(code, {
+        userId: oauthUser.id,
+        clientId: client.client_id,
+        clientName: client.client_name,
+        redirectUri: req.query.redirect_uri,
+        codeChallenge: req.query.code_challenge,
+        expiresAt: now() + CODE_TTL,
+      });
+      const target = new URL(req.query.redirect_uri);
+      target.searchParams.set('code', code);
+      if (params.state) target.searchParams.set('state', params.state);
+      return res.redirect(302, target.toString());
+    }
     const signedIn = Boolean(sessionUser(req, store));
     const googleEnabled = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
     res.set('Cache-Control', 'no-store').type('html')
