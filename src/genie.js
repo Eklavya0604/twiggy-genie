@@ -197,6 +197,20 @@ async function chatTurn({ client, model, message, reply_to, user, state, send, s
     message = `Compare ${meal[1]}`;
   }
   const usual = /^(?:(order|get me|what is|what['’]s|show)\s+)?(?:my|the|your) usual(?: from (.{1,100}?))?[?!. ]*$/i.exec(message);
+  if (/^(?:clear|empty|reset|remove everything from)\s+(?:my\s+|the\s+)?cart[?!. ]*$/i.test(message)) {
+    const { result, error } = await call('clear_cart');
+    if (error) { send('delta', { text: error.message }); return; }
+    send('cart', result);
+    send('delta', { text: 'Your cart is now empty. What would you like to order next?' });
+    return;
+  }
+  if (/^(?:clear|empty|reset|remove everything from)\s+(?:my\s+|the\s+)?cart[?!. ]*$/i.test(message)) {
+    const { result, error } = await call('clear_cart');
+    if (error) { send('delta', { text: error.message }); return; }
+    send('cart', result);
+    send('delta', { text: 'Your cart is now empty. What would you like to order next?' });
+    return;
+  }
   if (/^(?:change|update|edit|set|reset)\s+(?:my\s+)?(?:preferen?ces?|profile|city|diet|allergens?|budget)[?!. ]*$/i.test(message)) {
     send('delta', { text: 'You can update your city, diet, allergens, budget, and saved addresses anytime from the **Profile** button in the top bar (or the **Account** tab).' });
     return;

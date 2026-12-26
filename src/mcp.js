@@ -91,6 +91,14 @@ const tools = [
     run: (store, user, { mode, ...args }) => store.changeCart(user, args, mode),
   },
   {
+    name: 'clear_cart',
+    description: 'Remove all items from the user’s current cart atomically in one call (useful before switching restaurants or starting over). Invalidates any pending checkout preview.',
+    inputSchema: empty,
+    outputSchema: cart,
+    annotations: { destructiveHint: true, idempotentHint: true },
+    run: (store, user) => store.clearCart(user),
+  },
+  {
     name: 'view_cart',
     description: 'Inspect the current cart (items, total, max_total, version) before making relative edits or answering cart questions. Set include_usual=true to also fetch the user’s most frequently ordered eligible dish from past non-cancelled orders.',
     inputSchema: z.strictObject({ include_usual: z.boolean().optional(), restaurant: z.string().trim().max(100).optional() }),
@@ -193,7 +201,7 @@ const tools = [
 const errorHints = {
   EMPTY_CART: 'Search restaurants and add at least one dish before calling preview_order.',
   OVER_BUDGET: 'Suggest a lower-priced dish, reduce quantity, or ask the user if they want to raise their budget.',
-  RESTAURANT_MISMATCH: 'A cart holds one restaurant only. Ask whether to clear the current cart or pick from the current restaurant.',
+  RESTAURANT_MISMATCH: 'A cart holds one restaurant only. Ask whether to call clear_cart first or pick from the current restaurant.',
   CART_VERSION_CONFLICT: 'Call view_cart to get the latest cart version, then retry the edit once.',
   INVALID_CONFIRMATION: 'Call preview_order to generate a fresh confirmation_id, show it to the user, and ask for confirmation.',
   DIET_MISMATCH: 'Explain the conflict and search for eligible alternatives matching the user’s diet.',

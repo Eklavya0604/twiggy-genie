@@ -455,6 +455,11 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       });
     },
     loadCart: user => transaction(() => loadCart(user)),
+    clearCart: user => transaction(() => {
+      run('DELETE FROM carts WHERE user_id = ?', user.id);
+      invalidateCheckout(user.id);
+      return loadCart(user);
+    }),
     changeCart,
     previewOrder,
     placeOrder,
