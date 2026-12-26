@@ -25,7 +25,7 @@ export function createApp(store, {
       'X-Content-Type-Options': 'nosniff',
       'X-Frame-Options': 'DENY',
       'Referrer-Policy': 'no-referrer',
-      'Permissions-Policy': 'camera=(), geolocation=(), microphone=(self)',
+      'Permissions-Policy': 'camera=(), geolocation=(self), microphone=(self)',
       'Cross-Origin-Resource-Policy': 'same-origin',
     });
     if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000');
