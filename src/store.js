@@ -266,7 +266,21 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       }
 
       invalidateCheckout(user.id);
-      return loadCart(user);
+      const updated = loadCart(user);
+      if (groupKey && quantity > 0) {
+        const latestChat = get('SELECT id FROM conversations WHERE user_id = ? ORDER BY updated DESC, rowid DESC LIMIT 1', user.id);
+        const chatId = latestChat?.id ?? randomUUID();
+        if (!latestChat) {
+          run('INSERT INTO conversations(id, user_id, title, updated) VALUES(?, ?, ?, ?)', chatId, user.id, 'Group order', now());
+        }
+        const noteText = input.note ? ` (${input.note})` : '';
+        run('INSERT INTO chat_turns(conversation_id, message, answer) VALUES(?, ?, ?)',
+          chatId,
+          `[Group · ${addedBy}] Added ${requested} × ${dish.name}${noteText}`,
+          `Added to your shared cart (total ₹${updated.total}). Ask to preview your cart when ready to check out.`);
+        run('UPDATE conversations SET updated = ? WHERE id = ?', now(), chatId);
+      }
+      return updated;
     });
   }
 

@@ -93,7 +93,11 @@ async function chatTurn({ client, model, message, reply_to, user, state, send, s
   const hinglish = {
     'mera usual': 'my usual', 'mera usual order karo': 'order my usual',
     'do kar do': 'make it two', 'kuch aur': 'any other option',
-    'cart dikhao': 'preview my cart', 'mera order kahan hai': 'where is my order',
+    'cart dikhao': 'preview my cart', 'cart khali karo': 'clear my cart',
+    'mera order kahan hai': 'where is my order',
+    'kuch spicy': 'something spicy', 'kuch teekha': 'something spicy',
+    'kuch meetha': 'something sweet', 'mitha kuch': 'something sweet',
+    'menu dikhao': 'compare meals',
     'haan': 'yes', 'nahi': 'no',
   };
   const phrase = message.toLowerCase().replace(/[?!.]+$/, '').trim();
