@@ -63,7 +63,8 @@ function readPreferences(form) {
   const lat = fields.get('lat');
   const lng = fields.get('lng');
   if (Boolean(lat) !== Boolean(lng)) throw new Error('Enter both coordinates, or leave both blank.');
-  const [latitude, longitude] = lat ? [Number(lat), Number(lng)] : cities[city];
+  const changedCity = profile && city !== profile.city;
+  const [latitude, longitude] = lat && !changedCity ? [Number(lat), Number(lng)] : cities[city];
   return {
     city, diet: fields.get('diet'), budget: Number(fields.get('budget')),
     allergens: fields.get('allergens').split(',').map(value => value.trim()).filter(Boolean),
@@ -432,7 +433,21 @@ function showPreview(data) {
     confirmButton.disabled = true;
     send('yes');
   });
-  card.append(confirmButton);
+  const actions = element('div', undefined, 'account-actions');
+  actions.append(confirmButton);
+  if (!data.reconfirm) {
+    const more = element('button', 'Add more items', 'quiet');
+    more.type = 'button';
+    more.onclick = () => {
+      document.querySelector('[data-tab="explore"]')?.click();
+      byId('message').focus();
+    };
+    const swap = element('button', 'Any other option?', 'quiet');
+    swap.type = 'button';
+    swap.onclick = () => send('Any other option?');
+    actions.append(swap, more);
+  }
+  card.append(actions);
   append(card);
   renderCart(data);
 }
