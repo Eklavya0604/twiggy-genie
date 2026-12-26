@@ -469,7 +469,7 @@ authForm.addEventListener('submit', async event => {
             body: {
               ...profile,
               city: nearest,
-              address: { label: `${nearest} (detected location)`, lat, lng },
+              address: { label: `${nearest} city center`, lat: cities[nearest][0], lng: cities[nearest][1] },
             },
           });
           byId('delivery-city').textContent = `DELIVERING IN ${profile.city.toUpperCase()}`;
@@ -509,7 +509,7 @@ byId('demo').addEventListener('click', async event => {
             body: {
               ...profile,
               city: nearest,
-              address: { label: `${nearest} (detected location)`, lat, lng },
+              address: { label: `${nearest} city center`, lat: cities[nearest][0], lng: cities[nearest][1] },
             },
           });
           byId('delivery-city').textContent = `DELIVERING IN ${profile.city.toUpperCase()}`;
@@ -682,12 +682,31 @@ function stopOrdersPolling() {
   }
 }
 
+const cityLandmarks = {
+  Delhi: ['🏛️', 'India Gate'],
+  Bengaluru: ['🌿', 'Vidhana Soudha'],
+  Mumbai: ['🌊', 'Gateway of India'],
+  Hyderabad: ['🕌', 'Charminar'],
+  Chennai: ['🏖️', 'Marina Beach'],
+  Pune: ['🏰', 'Shaniwar Wada'],
+};
+
 async function loadExplore(query = '') {
   const list = byId('explore-list');
+  const banner = byId('explore-city-banner');
   if (!list) return;
   try {
     const body = query.trim() ? { name: query.trim() } : {};
     const { restaurants } = await json('/restaurants/search', { body });
+    if (banner && profile?.city) {
+      const [icon, landmark] = cityLandmarks[profile.city] ?? ['📍', profile.city];
+      banner.replaceChildren();
+      banner.append(element('span', icon, 'city-icon'));
+      const info = element('div');
+      info.append(element('strong', `${profile.city} · ${landmark}`));
+      info.append(element('small', `Showing ${restaurants?.length ?? 0} open restaurant(s) in ${profile.city}`));
+      banner.append(info);
+    }
     list.replaceChildren();
     if (!restaurants?.length) {
       list.append(element('p', 'No open restaurants match that search.', 'muted fine'));
@@ -726,19 +745,22 @@ async function loadRestaurantMenu(id) {
       const dot = dish.veg_type === 'veg' ? '🟢' : dish.veg_type === 'egg' ? '🟡' : '🔴';
       info.append(element('strong', `${dot} ${dish.name}`));
       info.append(element('small', `₹${dish.price} · ${dish.eta_minutes} min · Spice ${dish.spice_level}/5`));
+      let qty = 0;
       const add = element('button', '+ Add');
       add.type = 'button';
       add.onclick = async () => {
         add.disabled = true;
         try {
           const cart = await json('/cart/items', { body: { dish_id: dish.id, quantity: 1 } });
-          showCart(cart);
-          add.textContent = 'Added ✓';
+          renderCart(cart);
+          const item = cart.items.find(i => i.id === dish.id);
+          qty = item?.quantity ?? qty + 1;
+          add.textContent = String(qty);
         } catch (error) {
-          add.textContent = 'Error';
+          add.textContent = qty ? String(qty) : '+ Add';
           append(element('p', error.message, 'muted'));
         } finally {
-          setTimeout(() => { add.disabled = false; add.textContent = '+ Add'; }, 1200);
+          add.disabled = false;
         }
       };
       row.append(info, add);
@@ -933,7 +955,7 @@ try {
             body: {
               ...profile,
               city: nearest,
-              address: { label: `${nearest} (detected location)`, lat, lng },
+              address: { label: `${nearest} city center`, lat: cities[nearest][0], lng: cities[nearest][1] },
             },
           });
           byId('delivery-city').textContent = `DELIVERING IN ${profile.city.toUpperCase()}`;
