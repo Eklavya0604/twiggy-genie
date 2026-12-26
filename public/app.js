@@ -451,7 +451,34 @@ authForm.addEventListener('submit', async event => {
     const body = { email: email.value, password: password.value };
     await json(signup ? '/auth/signup' : '/auth/login', { body });
     await connect();
-  if (profile) document.querySelector('[data-tab="explore"]')?.click();
+  if (profile) {
+    document.querySelector('[data-tab="explore"]')?.click();
+    if ('geolocation' in navigator && !sessionStorage.getItem('twiggy_geo_checked')) {
+      sessionStorage.setItem('twiggy_geo_checked', '1');
+      navigator.geolocation.getCurrentPosition(async pos => {
+        const { latitude: lat, longitude: lng } = pos.coords;
+        let nearest = profile.city;
+        let bestDist = Infinity;
+        for (const [city, [cLat, cLng]] of Object.entries(cities)) {
+          const dist = Math.hypot(lat - cLat, lng - cLng);
+          if (dist < bestDist) { bestDist = dist; nearest = city; }
+        }
+        try {
+          profile = await json('/profile', {
+            method: 'PUT',
+            body: {
+              ...profile,
+              city: nearest,
+              address: { label: `${nearest} (detected location)`, lat, lng },
+            },
+          });
+          byId('delivery-city').textContent = `DELIVERING IN ${profile.city.toUpperCase()}`;
+          renderAccountPanel();
+          loadExplore(byId('explore-search')?.value ?? '');
+        } catch { /* ignore if profile update fails */ }
+      }, () => { /* user declined location permission */ }, { timeout: 8000 });
+    }
+  }
     authForm.reset();
   } catch (error) {
     byId('auth-error').textContent = error.message;
@@ -464,7 +491,34 @@ byId('demo').addEventListener('click', async event => {
   try {
     await json('/eval/token', { body: { city: 'Bengaluru', diet: 'veg', budget: 500, allergens: ['peanut'] } });
     await connect();
-  if (profile) document.querySelector('[data-tab="explore"]')?.click();
+  if (profile) {
+    document.querySelector('[data-tab="explore"]')?.click();
+    if ('geolocation' in navigator && !sessionStorage.getItem('twiggy_geo_checked')) {
+      sessionStorage.setItem('twiggy_geo_checked', '1');
+      navigator.geolocation.getCurrentPosition(async pos => {
+        const { latitude: lat, longitude: lng } = pos.coords;
+        let nearest = profile.city;
+        let bestDist = Infinity;
+        for (const [city, [cLat, cLng]] of Object.entries(cities)) {
+          const dist = Math.hypot(lat - cLat, lng - cLng);
+          if (dist < bestDist) { bestDist = dist; nearest = city; }
+        }
+        try {
+          profile = await json('/profile', {
+            method: 'PUT',
+            body: {
+              ...profile,
+              city: nearest,
+              address: { label: `${nearest} (detected location)`, lat, lng },
+            },
+          });
+          byId('delivery-city').textContent = `DELIVERING IN ${profile.city.toUpperCase()}`;
+          renderAccountPanel();
+          loadExplore(byId('explore-search')?.value ?? '');
+        } catch { /* ignore if profile update fails */ }
+      }, () => { /* user declined location permission */ }, { timeout: 8000 });
+    }
+  }
   } catch (error) {
     byId('auth-error').textContent = error.message;
   } finally {
@@ -861,7 +915,34 @@ try {
     if (btn) btn.hidden = !enabled;
   }).catch(() => {});
   await connect();
-  if (profile) document.querySelector('[data-tab="explore"]')?.click();
+  if (profile) {
+    document.querySelector('[data-tab="explore"]')?.click();
+    if ('geolocation' in navigator && !sessionStorage.getItem('twiggy_geo_checked')) {
+      sessionStorage.setItem('twiggy_geo_checked', '1');
+      navigator.geolocation.getCurrentPosition(async pos => {
+        const { latitude: lat, longitude: lng } = pos.coords;
+        let nearest = profile.city;
+        let bestDist = Infinity;
+        for (const [city, [cLat, cLng]] of Object.entries(cities)) {
+          const dist = Math.hypot(lat - cLat, lng - cLng);
+          if (dist < bestDist) { bestDist = dist; nearest = city; }
+        }
+        try {
+          profile = await json('/profile', {
+            method: 'PUT',
+            body: {
+              ...profile,
+              city: nearest,
+              address: { label: `${nearest} (detected location)`, lat, lng },
+            },
+          });
+          byId('delivery-city').textContent = `DELIVERING IN ${profile.city.toUpperCase()}`;
+          renderAccountPanel();
+          loadExplore(byId('explore-search')?.value ?? '');
+        } catch { /* ignore if profile update fails */ }
+      }, () => { /* user declined location permission */ }, { timeout: 8000 });
+    }
+  }
   if (profile && !messages.children.length) {
     function runPreferenceChatWizard() {
       const draft = {
