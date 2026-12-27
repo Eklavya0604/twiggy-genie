@@ -114,6 +114,80 @@ function detectNearestCity() {
   }, () => { /* user declined location permission */ }, { timeout: 8000 });
 }
 
+let selectedWelcomeCity = localStorage.getItem('twiggy_selected_city') || 'Delhi';
+
+function setWelcomeCity(city, fromUser = false) {
+  if (!cities?.[city]) return;
+  selectedWelcomeCity = city;
+  localStorage.setItem('twiggy_selected_city', city);
+  if (fromUser) sessionStorage.setItem('twiggy_city_picked', '1');
+  const label = byId('welcome-city-label');
+  if (label) label.textContent = city;
+  const desc = byId('welcome-loc-desc');
+  if (desc) desc.textContent = `Delivering near you in ${city}. Sign in to start ordering.`;
+  for (const chip of document.querySelectorAll('#welcome-city-chips .wl-chip')) {
+    const active = chip.dataset.city === city;
+    chip.classList.toggle('active', active);
+    chip.setAttribute('aria-pressed', String(active));
+  }
+}
+
+function setupWelcomeCityPicker() {
+  const box = byId('welcome-city-chips');
+  if (!box || !cities) return;
+  const names = Object.keys(cities);
+  if (!cities[selectedWelcomeCity]) selectedWelcomeCity = names[0];
+  box.replaceChildren(...names.map(city => {
+    const btn = element('button', city, 'wl-chip');
+    btn.type = 'button';
+    btn.dataset.city = city;
+    btn.addEventListener('click', () => setWelcomeCity(city, true));
+    return btn;
+  }));
+  setWelcomeCity(selectedWelcomeCity, false);
+  byId('welcome-city-pill')?.addEventListener('click', () => {
+    byId('welcome-location')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    byId('welcome-use-geo')?.focus();
+  });
+  byId('welcome-use-geo')?.addEventListener('click', () => {
+    const geoBtn = byId('welcome-use-geo');
+    const desc = byId('welcome-loc-desc');
+    if (!('geolocation' in navigator)) {
+      if (desc) desc.textContent = 'Location access is unavailable — pick your city below.';
+      return;
+    }
+    geoBtn.disabled = true;
+    geoBtn.textContent = '◎ Detecting location…';
+    navigator.geolocation.getCurrentPosition(pos => {
+      const { latitude: lat, longitude: lng } = pos.coords;
+      let nearest = selectedWelcomeCity;
+      let bestDist = Infinity;
+      for (const [city, [cLat, cLng]] of Object.entries(cities)) {
+        const dist = Math.hypot(lat - cLat, lng - cLng);
+        if (dist < bestDist) { bestDist = dist; nearest = city; }
+      }
+      setWelcomeCity(nearest, true);
+      sessionStorage.setItem('twiggy_geo_checked', '1');
+      if (desc) desc.textContent = `Detected ${nearest} from your location. Sign in to start ordering.`;
+      geoBtn.disabled = false;
+      geoBtn.textContent = '◎ Use my current location';
+    }, () => {
+      if (desc) desc.textContent = 'Location permission denied — pick your city below.';
+      geoBtn.disabled = false;
+      geoBtn.textContent = '◎ Use my current location';
+    }, { timeout: 8000 });
+  });
+}
+
+async function applyPickedWelcomeCity() {
+  if (!profile || !cities || sessionStorage.getItem('twiggy_city_picked') !== '1') return;
+  if (!cities[selectedWelcomeCity] || selectedWelcomeCity === profile.city || currentCart.items.length) return;
+  sessionStorage.removeItem('twiggy_city_picked');
+  try {
+    showAccount(await json('/profile', { method: 'PATCH', body: { city: selectedWelcomeCity } }));
+  } catch { /* keep existing profile city on error */ }
+}
+
 function showAccount(nextProfile) {
   profile = nextProfile;
   const loader = byId('boot-loading');
@@ -121,6 +195,8 @@ function showAccount(nextProfile) {
   byId('welcome').hidden = Boolean(profile);
   byId('workspace').hidden = !profile;
   byId('account-actions').hidden = !profile;
+  const cityPill = byId('welcome-city-pill');
+  if (cityPill) cityPill.hidden = Boolean(profile);
   const fab = byId('genie-fab');
   if (fab) fab.hidden = !profile;
   byId('delivery-city').textContent = profile ? `DELIVERING IN ${profile.city.toUpperCase()}` : '';
@@ -142,6 +218,7 @@ async function connect() {
   if (!response.ok) throw new Error('Could not load your profile.');
   showAccount(await response.json());
   renderCart(await json('/cart'));
+  await applyPickedWelcomeCity();
   if (groupKey) await loadGroup();
   const chats = await refreshThreads();
   const last = sessionStorage.getItem('twiggy-chat');
@@ -1417,6 +1494,8 @@ byId('account-connect-agent')?.addEventListener('click', () => byId('connect-age
 try {
   const [config] = await Promise.all([json('/cities'), connect()]);
   cities = config.cities;
+  setupWelcomeCityPicker();
+  await applyPickedWelcomeCity();
   setupPreferences('signup-profile');
   for (const field of byId('signup-profile').querySelectorAll('input, select')) field.disabled = true;
   byId('demo').hidden = !config.demo_enabled;

@@ -20,6 +20,7 @@
 <body>
   <header class="top">
     <div class="brand"><img class="brand-logo" src="/images/logo.svg" alt="Twiggy Genie"></div>
+    <button type="button" id="welcome-city-pill" class="quiet welcome-city-pill" hidden><span aria-hidden="true">📍</span> <span id="welcome-city-label">Bengaluru</span> <span aria-hidden="true">▾</span></button>
     <div id="account-actions" class="account-actions" hidden>
       <button id="connect-agent" class="quiet">Connect an AI agent</button>
       <a id="profile-button" class="quiet nav-link" href="/profile">Profile</a>
@@ -42,7 +43,23 @@
       <div class="intro">
         <p class="eyebrow">TWIGGY · YOUR FOOD ASSISTANT</p>
         <h1>Good food.<br>Just ask.</h1>
-        <p>Tell Genie what you’re craving. Find a dish that fits your budget, diet and delivery time, then review your cart before you order.</p>
+        <p>Tell Genie what you’re craving — in English, Hinglish या हिंदी. It finds dishes that fit your budget, diet and delivery time, and waits for your yes before it orders.</p>
+        <section id="welcome-location" class="welcome-location" aria-label="Choose delivery city">
+          <div class="wl-head">
+            <span class="wl-pin" aria-hidden="true">📍</span>
+            <div>
+              <strong>Where should we deliver?</strong>
+              <small id="welcome-loc-desc" class="muted">Delivering near you. Sign in to start ordering.</small>
+            </div>
+          </div>
+          <button type="button" id="welcome-use-geo" class="wl-geo-btn">◎ Use my current location</button>
+          <div id="welcome-city-chips" class="wl-chips" role="group" aria-label="Supported cities"></div>
+        </section>
+        <div class="welcome-highlights">
+          <div class="wh-card"><strong>“300 ke andar kuch teekha”</strong><small>English &amp; Hinglish chat</small></div>
+          <div class="wh-card"><strong>Order together</strong><small>One link, zero signup</small></div>
+          <div class="wh-card"><strong>Pay your way</strong><small>COD or Demo Online Pay</small></div>
+        </div>
       </div>
       <section class="auth panel" aria-labelledby="auth-title">
         <p id="group-invite-banner" class="group-banner" hidden>You’ve been invited to a group order! Sign in or create an account to add your dishes.</p>
