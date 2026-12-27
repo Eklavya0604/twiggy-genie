@@ -1,12 +1,22 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { createCredential, hashToken, verifyPassword } from './auth.js';
 
 const CODE_TTL = 5 * 60_000;
+function isSafeRedirectUri(value) {
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === 'https:') return true;
+    return parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
 const registerSchema = z.object({
   client_name: z.string().trim().min(1).max(120).default('MCP Client'),
-  redirect_uris: z.array(z.string().url()).min(1).max(10),
+  redirect_uris: z.array(z.string().url().refine(isSafeRedirectUri, 'Redirect URIs must use https or loopback http.')).min(1).max(10),
 });
 
 function escapeHtml(text) {
@@ -75,6 +85,10 @@ function authorizePage({ clientName, params, error = '', signedIn = false, googl
 
 export function mountOAuth(app, store, now = Date.now) {
   const urlEncoded = express.urlencoded({ extended: false, limit: '16kb' });
+  const oauthLimit = rateLimit({
+    windowMs: 60_000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false,
+    message: { error: 'rate_limit', error_description: 'Too many OAuth requests. Try again in a minute.' },
+  });
 
   function validateAuthParams(source) {
     const client = store.getOAuthClient(source.client_id);
@@ -112,7 +126,7 @@ export function mountOAuth(app, store, now = Date.now) {
     });
   });
 
-  app.post('/oauth/register', (req, res) => {
+  app.post('/oauth/register', oauthLimit, (req, res) => {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: 'invalid_client_metadata', error_description: 'Provide a client_name and valid redirect_uris.' });
@@ -142,7 +156,12 @@ export function mountOAuth(app, store, now = Date.now) {
     const oauthCookieToken = /(?:^|;\s*)twiggy_oauth_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(req.get('cookie') ?? '')?.[1];
     const oauthUser = oauthCookieToken ? store.authenticate(hashToken(oauthCookieToken)) : null;
     if (oauthUser) {
-      res.clearCookie('twiggy_oauth_session', { path: '/oauth/authorize' });
+      res.clearCookie('twiggy_oauth_session', {
+        httpOnly: true,
+        secure: req.secure || process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/oauth/authorize',
+      });
       const code = randomBytes(32).toString('base64url');
       store.saveOAuthCode(code, {
         userId: oauthUser.id,
@@ -163,7 +182,19 @@ export function mountOAuth(app, store, now = Date.now) {
       .send(authorizePage({ clientName: client.client_name, params, signedIn, googleEnabled }));
   });
 
-  app.post('/oauth/authorize', urlEncoded, async (req, res) => {
+  app.post('/oauth/authorize', oauthLimit, urlEncoded, async (req, res) => {
+    const site = req.get('sec-fetch-site');
+    if (site && !['same-origin', 'none'].includes(site)) return res.status(403).type('text/plain').send('Cross-origin authorization request blocked.');
+    const origin = req.get('origin');
+    if (origin) {
+      try {
+        if (new URL(origin).host.toLowerCase() !== (req.get('host') ?? '').toLowerCase()) {
+          return res.status(403).type('text/plain').send('Cross-origin authorization request blocked.');
+        }
+      } catch {
+        return res.status(403).type('text/plain').send('Cross-origin authorization request blocked.');
+      }
+    }
     const { client, error } = validateAuthParams(req.body ?? {});
     if (error) return res.status(400).type('text/plain').send(error);
     const params = {
@@ -201,17 +232,41 @@ export function mountOAuth(app, store, now = Date.now) {
     return res.redirect(302, target.toString());
   });
 
-  app.post('/oauth/token', urlEncoded, (req, res) => {
+  function extractClientId(req) {
+    const bodyId = String(req.body?.client_id ?? '').trim();
+    if (bodyId) return bodyId;
+    const match = /^Basic ([A-Za-z0-9+/=]+)$/i.exec(req.get('authorization') ?? '');
+    if (!match) return '';
+    try {
+      const decoded = Buffer.from(match[1], 'base64').toString('utf8');
+      const sep = decoded.indexOf(':');
+      const rawId = sep >= 0 ? decoded.slice(0, sep) : decoded;
+      return decodeURIComponent(rawId.replaceAll('+', '%20')).trim();
+    } catch {
+      return '';
+    }
+  }
+
+  app.post('/oauth/token', oauthLimit, urlEncoded, (req, res) => {
     res.set('Cache-Control', 'no-store');
-    const { grant_type, code, redirect_uri, client_id, code_verifier } = req.body ?? {};
+    const grant_type = String(req.body?.grant_type ?? '').trim();
+    const code = String(req.body?.code ?? '').trim();
+    const redirect_uri = String(req.body?.redirect_uri ?? '').trim();
+    const code_verifier = String(req.body?.code_verifier ?? '').trim();
+    const client_id = extractClientId(req);
     if (grant_type !== 'authorization_code') {
       return res.status(400).json({ error: 'unsupported_grant_type' });
     }
-    const entry = code && store.consumeOAuthCode(String(code));
-    if (!entry) return res.status(400).json({ error: 'invalid_grant' });
-    if (entry.clientId !== client_id || entry.redirectUri !== redirect_uri || !code_verifier
-      || !safeEqual(s256(String(code_verifier)), entry.codeChallenge)) {
-      return res.status(400).json({ error: 'invalid_grant' });
+    if (!code || !client_id || !redirect_uri || !code_verifier) {
+      return res.status(400).json({ error: 'invalid_grant', error_description: 'Missing required authorization code exchange parameter.' });
+    }
+    const entry = store.consumeOAuthCode(code);
+    if (!entry) {
+      return res.status(400).json({ error: 'invalid_grant', error_description: 'Authorization code is invalid, expired, or already used.' });
+    }
+    if (entry.clientId !== client_id || entry.redirectUri !== redirect_uri
+      || !safeEqual(s256(code_verifier), entry.codeChallenge)) {
+      return res.status(400).json({ error: 'invalid_grant', error_description: 'Authorization code did not match client, redirect URI, or PKCE verifier.' });
     }
     const credential = createCredential();
     const metadata = store.issueAgentToken({ id: entry.userId }, `${entry.clientName} (OAuth)`, credential);

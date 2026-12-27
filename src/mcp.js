@@ -133,11 +133,12 @@ const tools = [
     description: 'Switch the cart between DELIVERY and DINE_IN pre-order. For DINE_IN, provide an exact future ISO dine_in_at timestamp (at least 10 minutes ahead, within 7 days) and optional party_size (1–20). Invalidates any pending preview.',
     inputSchema: schemas.fulfillment,
     outputSchema: cart,
+    annotations: { idempotentHint: true },
     run: (store, user, args) => store.setCartFulfillment(user, args),
   },
   {
     name: 'view_cart',
-    description: 'Inspect the current cart (items, total, max_total, version) before making relative edits or answering cart questions. Set include_usual=true to also fetch the user’s most frequently ordered eligible dish from past non-cancelled orders.',
+    description: 'Inspect the current cart (items, total, max_total, version, fulfillment_mode, dine_in_at, party_size) before making relative edits or answering cart questions. Set include_usual=true to also fetch the user’s most frequently ordered eligible dish from past non-cancelled orders.',
     inputSchema: z.strictObject({ include_usual: z.boolean().optional(), restaurant: z.string().trim().max(100).optional() }),
     outputSchema: cart.extend({ usual: z.strictObject({
       dish_id: schemas.dishId, name: z.string(), restaurant: z.string(), order_count: z.number().int(), price: z.number().int(),
@@ -149,7 +150,7 @@ const tools = [
   },
   {
     name: 'preview_order',
-    description: 'Generate an itemized checkout preview with total (INR), delivery ETA, and a single-use 5-minute confirmation_id. Always show this preview clearly and wait for explicit user approval before calling place_order.',
+    description: 'Generate an itemized checkout preview with total (INR), delivery or Dine-In prep-only ETA, and a single-use 5-minute confirmation_id. Always show this preview clearly and wait for explicit user approval before calling place_order.',
     inputSchema: empty,
     outputSchema: preview,
     run: (store, user) => store.previewOrder(user),
@@ -164,7 +165,7 @@ const tools = [
   },
   {
     name: 'track_order',
-    description: 'Get the status of one of your orders.',
+    description: 'Get live status, payment summary (method, status, transaction_id), Dine-In schedule (if any), and assigned delivery_agent GPS/name/phone/distance for one of your orders.',
     inputSchema: orderIdInput,
     outputSchema: order,
     annotations: { readOnlyHint: true },
@@ -199,14 +200,8 @@ const tools = [
   },
   {
     name: 'update_profile',
-    description: 'Save or update the user’s city, diet ("any", "veg", "jain", "eggetarian", or "nonveg"), allergens, budget (positive INR integer or null for Any), or delivery address. Clears incompatible cart items.',
-    inputSchema: z.strictObject({
-      city: z.enum(schemas.cities).optional(),
-      diet: z.enum(['any', 'veg', 'jain', 'eggetarian', 'nonveg']).optional(),
-      allergens: z.array(z.string().trim().min(1).max(50)).max(30).optional(),
-      budget: z.number().int().positive().nullable().optional(),
-      address: schemas.address.optional(),
-    }),
+    description: 'Save or update the user’s city, diet ("any", "veg", "jain", "eggetarian", or "nonveg"), allergens (aliases like peanuts/milk normalized), budget (positive INR integer or null for Any), or delivery address. Preserves saved addresses and clears incompatible cart items.',
+    inputSchema: schemas.profilePatch.pick({ city: true, diet: true, allergens: true, budget: true, address: true }),
     outputSchema: z.strictObject({
       city: z.enum(schemas.cities),
       diet: z.enum(['any', 'veg', 'jain', 'eggetarian', 'nonveg']),
@@ -215,6 +210,7 @@ const tools = [
       address: schemas.address,
       preferences_set: z.boolean(),
     }),
+    annotations: { idempotentHint: true },
     run: (store, user, args) => {
       const city = args.city ?? user.city;
       const [lat, lng] = cityCenters[city];
@@ -224,6 +220,7 @@ const tools = [
         allergens: args.allergens ?? user.allergens,
         budget: args.budget === undefined ? user.budget : args.budget,
         address: args.address ?? (city !== user.city ? { label: `${city} city center`, lat, lng } : user.address),
+        ...(user.saved_addresses && { saved_addresses: user.saved_addresses }),
         preferences_set: true,
       };
       const updated = store.updateProfile(user, next);
@@ -241,10 +238,13 @@ const errorHints = {
   RESTAURANT_MISMATCH: 'A cart holds one restaurant only. Ask whether to call clear_cart first or pick from the current restaurant.',
   CART_VERSION_CONFLICT: 'Call view_cart to get the latest cart version, then retry the edit once.',
   INVALID_CONFIRMATION: 'Call preview_order to generate a fresh confirmation_id, show it to the user, and ask for confirmation.',
+  INVALID_DINE_IN_TIME: 'Call set_fulfillment with a valid ISO dine_in_at timestamp at least 10 minutes ahead and within 7 days, or switch mode to DELIVERY.',
   DIET_MISMATCH: 'Explain the conflict and search for eligible alternatives matching the user’s diet.',
   ALLERGEN_MATCH: 'Do not add this dish. Offer allergen-safe alternatives from get_menu.',
   UNVERIFIED_ALLERGEN: 'Never assume unlabelled dishes are safe. Inform the user and offer a verified alternative.',
   RESTAURANT_CLOSED: 'Search for open restaurants with search_restaurants instead.',
+  RESTAURANT_NOT_FOUND: 'Use search_restaurants first to get a valid open restaurant_id in the user’s active city.',
+  ORDER_NOT_FOUND: 'Check the order_id from the placed order response; only orders belonging to this account can be accessed.',
   TOO_LATE_TO_CANCEL: 'Explain that the order has already left for delivery and cannot be cancelled.',
 };
 

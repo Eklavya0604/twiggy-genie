@@ -198,3 +198,34 @@ test('order events push current and terminal status to the owner only', async t 
   assert.match((await reader.read()).value, /DELIVERED/);
   assert.equal((await reader.read()).done, true);
 });
+
+test('MCP update_profile normalizes allergens, preserves saved_addresses, and returns next_step hints', async t => {
+  const { client, token } = await connect(t);
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+  const addAddr = await fetch(`${base}/api/profile/addresses`, {
+    method: 'POST', headers,
+    body: JSON.stringify({ label: 'Home', address: 'Indiranagar, Bengaluru', recipient: 'Aditya', phone: '9876543210' }),
+  });
+  assert.equal(addAddr.status, 201);
+
+  const updated = await call(client, 'update_profile', { allergens: ['peanuts', 'Milk'], budget: 600 });
+  assert.deepEqual(updated.allergens, ['peanut', 'dairy']);
+  const after = await (await fetch(`${base}/api/profile`, { headers })).json();
+  assert.equal(after.saved_addresses?.length, 1);
+  assert.equal(after.saved_addresses[0].label, 'Home');
+
+  const badMenu = await client.callTool({ name: 'get_menu', arguments: { restaurant_id: 'R999' } });
+  assert.equal(badMenu.isError, true);
+  assert.equal(JSON.parse(badMenu.content[0].text).code, 'RESTAURANT_NOT_FOUND');
+  assert.ok(JSON.parse(badMenu.content[0].text).next_step);
+
+  const badOrder = await client.callTool({ name: 'track_order', arguments: { order_id: randomUUID() } });
+  assert.equal(badOrder.isError, true);
+  assert.equal(JSON.parse(badOrder.content[0].text).code, 'ORDER_NOT_FOUND');
+  assert.ok(JSON.parse(badOrder.content[0].text).next_step);
+
+  const badDineIn = await client.callTool({ name: 'set_fulfillment', arguments: { mode: 'DINE_IN' } });
+  assert.equal(badDineIn.isError, true);
+  assert.equal(JSON.parse(badDineIn.content[0].text).code, 'INVALID_DINE_IN_TIME');
+  assert.ok(JSON.parse(badDineIn.content[0].text).next_step);
+});
