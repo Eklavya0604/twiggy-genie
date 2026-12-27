@@ -23,6 +23,7 @@ export function createApp(store, {
   paymentService = createDemoPaymentService({ now }),
   weatherService = createWeatherService({ now }),
   riderHost = (process.env.RIDER_HOST ?? 'riderstwiggy.adityavaish.dev').trim().toLowerCase(),
+  customerHost = (process.env.CUSTOMER_HOST ?? 'twiggy.adityavaish.dev').trim().toLowerCase(),
 } = {}) {
   const app = express();
   app.disable('x-powered-by');
@@ -35,6 +36,7 @@ export function createApp(store, {
       'Referrer-Policy': 'no-referrer',
       'Permissions-Policy': 'camera=(), geolocation=(self), microphone=(self)',
       'Cross-Origin-Resource-Policy': 'same-origin',
+      'Cross-Origin-Opener-Policy': 'same-origin',
     });
     if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000');
     next();
@@ -51,11 +53,30 @@ export function createApp(store, {
     if (req.method === 'GET' && (req.path === '/auth/google' || req.path === '/auth/google/callback')) return next();
     const site = req.get('sec-fetch-site');
     if (site && !['same-origin', 'none'].includes(site)) return res.status(403).json({ code: 'CROSS_ORIGIN' });
+    const origin = req.get('origin');
+    if (origin) {
+      try {
+        if (new URL(origin).host.toLowerCase() !== (req.get('host') ?? '').toLowerCase()) {
+          return res.status(403).json({ code: 'CROSS_ORIGIN' });
+        }
+      } catch {
+        return res.status(403).json({ code: 'CROSS_ORIGIN' });
+      }
+    }
     next();
   });
   app.use(express.json({ limit: '32kb', inflate: false }));
   const isRiderHost = req => Boolean(riderHost) && (req.get('host') ?? '').split(':')[0].toLowerCase() === riderHost;
+  const isCustomerHost = req => Boolean(customerHost) && customerHost !== riderHost
+    && (req.get('host') ?? '').split(':')[0].toLowerCase() === customerHost;
   app.use((req, res, next) => {
+    if (isCustomerHost(req)) {
+      const p = req.path;
+      if (p === '/rider' || p === '/rider.html' || p === '/rider.js' || p.startsWith('/api/rider/')) {
+        return res.status(404).json({ code: 'NOT_FOUND', message: 'Use the delivery partner host for rider access.' });
+      }
+      return next();
+    }
     if (!isRiderHost(req)) return next();
     const p = req.path;
     const allowedStatic = p === '/' || p === '/rider' || p === '/rider.html' || p === '/rider.js'

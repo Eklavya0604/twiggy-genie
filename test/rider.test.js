@@ -162,11 +162,38 @@ test('riderstwiggy.adityavaish.dev host serves rider portal, scopes cookie to /a
     const rootRes = await rawReq('/');
     assert.equal(rootRes.status, 200);
     assert.match(rootRes.text, /Delivery Partner Portal/);
+    assert.doesNotMatch(rootRes.text, /Customer App/);
+    assert.doesNotMatch(rootRes.text, /twiggy\.adityavaish\.dev/);
+    assert.equal(rootRes.headers['cross-origin-opener-policy'], 'same-origin');
 
     // Customer endpoints & MCP are blocked on the rider subdomain.
     assert.equal((await rawReq('/mcp')).status, 404);
     assert.equal((await rawReq('/api/orders')).status, 404);
     assert.equal((await rawReq('/api/profile')).status, 404);
+
+    // Cross-subdomain Origin from the customer app is rejected with 403.
+    const crossOrigin = await rawReq('/api/rider/me', {
+      headers: { Origin: 'https://twiggy.adityavaish.dev' },
+    });
+    assert.equal(crossOrigin.status, 403);
+    assert.equal(JSON.parse(crossOrigin.text).code, 'CROSS_ORIGIN');
+
+    // Customer production host blocks rider routes & assets.
+    const custReq = path => new Promise((resolve, reject) => {
+      const req = http.request({
+        host: '127.0.0.1', port: Number(port), path, method: 'GET',
+        headers: { Host: 'twiggy.adityavaish.dev' },
+      }, res => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(await custReq('/rider'), 404);
+    assert.equal(await custReq('/rider.html'), 404);
+    assert.equal(await custReq('/rider.js'), 404);
+    assert.equal(await custReq('/api/rider/me'), 404);
 
     // Web login sets rider cookie strictly scoped to Path=/api/rider.
     const signup = await rawReq('/api/rider/signup', {
@@ -180,6 +207,14 @@ test('riderstwiggy.adityavaish.dev host serves rider portal, scopes cookie to /a
     assert.match(cookie, /Path=\/api\/rider/);
     assert.match(cookie, /HttpOnly/);
     assert.match(cookie, /SameSite=Strict/);
+
+    // Mismatched X-Twiggy-Rider-Account header returns 409 ACCOUNT_CHANGED.
+    const pair = cookie.split(';')[0];
+    const mismatch = await rawReq('/api/rider/me', {
+      headers: { 'X-Twiggy-Client': 'web', 'X-Twiggy-Rider-Account': 'wrong-id', Cookie: pair },
+    });
+    assert.equal(mismatch.status, 409);
+    assert.equal(JSON.parse(mismatch.text).code, 'ACCOUNT_CHANGED');
   } finally {
     await ctx.close();
   }

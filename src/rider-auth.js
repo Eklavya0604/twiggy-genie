@@ -24,6 +24,9 @@ export function requireRider(store) {
       res.set('WWW-Authenticate', 'Bearer');
       return res.status(401).json({ code: 'UNAUTHORIZED', message: 'A valid delivery agent session is required.' });
     }
+    if (riderCookieToken(req) && req.get('X-Twiggy-Rider-Account') && req.get('X-Twiggy-Rider-Account') !== rider.id) {
+      return res.status(409).json({ code: 'ACCOUNT_CHANGED', message: 'Your partner account changed in another tab. Reload to continue.' });
+    }
     req.rider = rider;
     req.riderSessionHash = hash;
     next();

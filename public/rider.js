@@ -31,11 +31,16 @@ function showError(msg) {
 
 async function api(path, { method = 'GET', body } = {}) {
   const headers = new Headers({ 'X-Twiggy-Client': 'web' });
+  if (rider && path.startsWith('/rider/')) headers.set('X-Twiggy-Rider-Account', rider.id);
   if (body) headers.set('Content-Type', 'application/json');
   const res = await fetch(`/api${path}`, { method, headers, body: body && JSON.stringify(body) });
   if (res.status === 204) return null;
   const data = await res.json();
   if (!res.ok) {
+    if (res.status === 409 && data.code === 'ACCOUNT_CHANGED') {
+      rider = null;
+      showAuth();
+    }
     const err = new Error(data.message ?? data.issues?.[0]?.message ?? 'Request failed.');
     err.status = res.status;
     throw err;
