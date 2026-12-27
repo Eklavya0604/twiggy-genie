@@ -77,7 +77,7 @@ export function mountGoogleAuth(app, store, now = Date.now) {
       if (!userRes.ok) return res.redirect(302, '/?auth_error=google_profile');
       const info = await userRes.json();
       const email = String(info.email ?? '').trim().toLowerCase();
-      if (!email || info.email_verified === false) {
+      if (!email || info.email_verified !== true) {
         return res.redirect(302, '/?auth_error=google_email');
       }
       const session = createSession(now());
