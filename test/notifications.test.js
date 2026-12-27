@@ -52,9 +52,9 @@ test('notification engine persists VAPID keys, pushes stage changes without dupl
     });
     assert.equal(bad.status, 400);
 
-    // Subscribe one active and one expired endpoint.
-    const liveSub = { endpoint: 'https://push.example/live', keys: { p256dh: 'a'.repeat(32), auth: 'b'.repeat(16) } };
-    const deadSub = { endpoint: 'https://push.example/dead', keys: { p256dh: 'c'.repeat(32), auth: 'd'.repeat(16) } };
+    // Subscribe one active (with browser expirationTime: null) and one expired endpoint.
+    const liveSub = { endpoint: 'https://push.example/live', expirationTime: null, keys: { p256dh: 'a'.repeat(32), auth: 'b'.repeat(16) } };
+    const deadSub = { endpoint: 'https://push.example/dead', expirationTime: Date.now() + 86_400_000, keys: { p256dh: 'c'.repeat(32), auth: 'd'.repeat(16) } };
     assert.equal((await req('/notifications/subscribe', { method: 'POST', token, body: liveSub })).status, 201);
     assert.equal((await req('/notifications/subscribe', { method: 'POST', token, body: deadSub })).data.deviceCount, 2);
 

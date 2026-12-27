@@ -87,6 +87,7 @@ export const pushSubscription = z.strictObject({
       return false;
     }
   }, 'Push endpoint must be a valid HTTPS URL.'),
+  expirationTime: z.number().nullable().optional(),
   keys: z.strictObject({
     p256dh: z.string().trim().min(16).max(256),
     auth: z.string().trim().min(8).max(128),

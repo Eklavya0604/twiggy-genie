@@ -331,11 +331,16 @@ dialog::backdrop { background: #0f291c66; }
 .addr-card small { color: var(--muted); font-size: .78rem; }
 .addr-card .account-actions button { padding: .35rem .6rem; font-size: .78rem; }
 #profile-form .account-actions { justify-content: flex-end; margin-top: .75rem; }
-@media (max-width: 700px) {
-  .pf-layout { grid-template-columns: 1fr; }
-  .pf-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+@media (max-width: 768px) {
+  .pf-layout { grid-template-columns: 1fr; grid-template-rows: auto 1fr; min-height: 0; }
+  .pf-nav {
+    flex-direction: row; align-items: center; align-self: start;
+    overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border);
+    padding: .55rem .75rem; gap: .35rem; scrollbar-width: none;
+  }
+  .pf-nav::-webkit-scrollbar { display: none; }
   .pf-group { display: none; }
-  .pf-nav-btn { white-space: nowrap; }
+  .pf-nav-btn { width: auto; flex: 0 0 auto; white-space: nowrap; text-align: center; padding: .48rem .85rem; }
   #edit-profile, .addr-add-grid { grid-template-columns: 1fr; }
 }
 #agent-dialog {
@@ -488,7 +493,10 @@ dialog::backdrop { background: #0f291c66; }
 .pf-back-btn { background: #ffffff20 !important; color: #fff !important; border-color: #ffffff45 !important; }
 .pf-back-btn:hover { background: #ffffff35 !important; }
 @media (max-width: 768px) {
+  .profile-page-body .top .account-actions { display: flex; width: 100%; gap: .5rem; }
+  .profile-page-body .top .account-actions > * { flex: 1 1 0; width: auto; min-height: var(--touch-min); }
   .pf-page-wrap { padding: .85rem .65rem 2.5rem; }
+  .pf-page-layout { min-height: 0; }
   .pf-page-content { padding: 1.1rem; }
   .pf-form-grid { grid-template-columns: 1fr; }
   .pf-back-btn { display: none; }

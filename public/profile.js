@@ -269,7 +269,9 @@ async function refreshAlerts() {
 function selectSection(section) {
   const valid = ['preferences', 'addresses', 'orders', 'alerts', 'support'].includes(section) ? section : 'preferences';
   for (const btn of document.querySelectorAll('.pf-nav-btn')) {
-    btn.classList.toggle('active', btn.dataset.pf === valid);
+    const active = btn.dataset.pf === valid;
+    btn.classList.toggle('active', active);
+    if (active) btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
   }
   for (const panel of document.querySelectorAll('[data-pf-panel]')) {
     panel.hidden = panel.dataset.pfPanel !== valid;
