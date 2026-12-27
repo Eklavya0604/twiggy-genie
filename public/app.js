@@ -285,6 +285,17 @@ byId('group-close').addEventListener('click', () => byId('group-dialog').close()
 byId('copy-group')?.addEventListener('click', () => copyField('group-url', 'group-notice', 'Invite link copied!'));
 byId('make-invite').addEventListener('click', async () => {
   try {
+    if (conversationId) {
+      const { key, expires_at } = await json(`/genie/conversations/${conversationId}/share`, {
+        method: 'POST', body: { allow_group: true },
+      });
+      byId('group-url').value = `${location.origin}/shared.html#${key}`;
+      byId('copy-group').hidden = false;
+      byId('group-expiry').textContent = expires_at ? `Valid until ${new Date(expires_at).toLocaleString()} · No signup needed.` : 'Valid for 24 hours · No signup needed.';
+      byId('group-url').select();
+      byId('group-notice').textContent = 'Shared chat & cart link ready — friends can join without signing up!';
+      return;
+    }
     const { key, expires_at } = await json('/cart/group', { method: 'POST' });
     byId('group-url').value = `${location.origin}/#group=${key}`;
     byId('copy-group').hidden = false;
@@ -295,6 +306,7 @@ byId('make-invite').addEventListener('click', async () => {
 });
 byId('end-invite').addEventListener('click', async () => {
   try {
+    if (conversationId) await json(`/genie/conversations/${conversationId}/share`, { method: 'DELETE' }).catch(() => {});
     await json('/cart/group', { method: 'DELETE' });
     byId('group-url').value = '';
     byId('group-expiry').textContent = '';
@@ -315,12 +327,17 @@ byId('close-share').addEventListener('click', () => byId('share-dialog').close()
 byId('copy-share')?.addEventListener('click', () => copyField('share-url', 'share-notice', 'Snapshot link copied!'));
 byId('create-share').addEventListener('click', async () => {
   try {
-    const { key, expires_at } = await json(`/genie/conversations/${conversationId}/share`, { method: 'POST' });
+    const allow_group = Boolean(byId('share-allow-group')?.checked);
+    const { key, expires_at } = await json(`/genie/conversations/${conversationId}/share`, {
+      method: 'POST', body: { allow_group },
+    });
     byId('share-url').value = `${location.origin}/shared.html#${key}`;
     byId('copy-share').hidden = false;
     byId('share-expiry').textContent = expires_at ? `Valid until ${new Date(expires_at).toLocaleString()}.` : 'Valid for 24 hours.';
     byId('share-url').select();
-    byId('share-notice').textContent = 'Snapshot link ready to copy!';
+    byId('share-notice').textContent = allow_group
+      ? 'Collaborative link ready — friends can chat & add dishes without signing up!'
+      : 'Read-only snapshot link ready to copy!';
   } catch (error) { byId('share-notice').textContent = error.message; }
 });
 byId('revoke-share').addEventListener('click', async () => {

@@ -270,3 +270,77 @@ test('OpenAI-compatible LLM adapter handles markdown code-fenced JSON and missin
     globalThis.fetch = originalFetch;
   }
 });
+
+test('collaborative shared chat lets friends message and add eligible dishes without signing up', async t => {
+  const srv = await makeServer(t);
+  const host = await srv.signup('owner@example.com', 'password-123', {
+    city: 'Bengaluru', diet: 'veg', allergens: ['peanut'], budget: 1500,
+    address: { label: 'Private Villa 9', lat: 12.9716, lng: 77.5946 },
+  });
+  const { data: convo } = await srv.api('/genie/conversations', { method: 'POST', token: host });
+  const ownerHash = (await import('node:crypto')).createHash('sha256').update(host).digest('hex');
+  const turn = srv.store.beginTurn(srv.store.authenticate(ownerHash), convo.id, 'Let us order together');
+  srv.store.finishTurn(convo.id, turn.turnId, 'Sure, share this chat with friends.', {});
+
+  // Read-only link rejects guest writes.
+  const ro = await srv.api(`/genie/conversations/${convo.id}/share`, { method: 'POST', token: host, body: { allow_group: false } });
+  const roPost = await srv.api('/shared/messages', {
+    method: 'POST', headers: { 'X-Twiggy-Share': ro.data.key },
+    body: { name: 'Rahul', message: 'Hi!' },
+  });
+  assert.equal(roPost.status, 403);
+  assert.equal(roPost.data.code, 'SHARE_READ_ONLY');
+
+  // Seed host cart so the collaborative menu is active.
+  await srv.api('/cart/items', { method: 'POST', token: host, body: { dish_id: 'D0001', quantity: 1 } });
+
+  // Collaborative link works with ZERO auth token.
+  const collab = await srv.api(`/genie/conversations/${convo.id}/share`, { method: 'POST', token: host, body: { allow_group: true } });
+  assert.equal(collab.status, 200);
+  assert.equal(collab.data.allow_group, true);
+
+  const view = await srv.api('/shared', { headers: { 'X-Twiggy-Share': collab.data.key } });
+  assert.equal(view.status, 200);
+  assert.equal(view.data.allow_group, true);
+  assert.ok(view.data.group?.dishes.length > 0);
+  assert.ok(!JSON.stringify(view.data).includes('owner@example.com'));
+  assert.ok(!JSON.stringify(view.data).includes('Private Villa 9'));
+
+  // Friend posts a note in the shared chat without logging in.
+  const msg = await srv.api('/shared/messages', {
+    method: 'POST', headers: { 'X-Twiggy-Share': collab.data.key },
+    body: { name: 'Rahul', message: 'Add something spicy too!' },
+  });
+  assert.equal(msg.status, 201);
+  assert.equal(msg.data.guest_messages.length, 1);
+
+  // Allergen-conflicting dish is still blocked server-side.
+  const unsafe = await srv.api('/shared/items', {
+    method: 'POST', headers: { 'X-Twiggy-Share': collab.data.key },
+    body: { name: 'Rahul', dish_id: 'D0010', quantity: 1 },
+  });
+  assert.equal(unsafe.status, 409);
+
+  // Eligible dish lands straight in host cart with added_by & note, and logs in host chat.
+  const dishId = view.data.group.dishes.find(d => d.id !== 'D0001').id;
+  const added = await srv.api('/shared/items', {
+    method: 'POST', headers: { 'X-Twiggy-Share': collab.data.key },
+    body: { name: 'Rahul', dish_id: dishId, quantity: 2, note: 'extra chutney' },
+  });
+  assert.equal(added.status, 201);
+  assert.equal(added.data.guest_messages.length, 2);
+
+  const hostCart = await srv.api('/cart', { token: host });
+  const friendItem = hostCart.data.items.find(i => i.id === dishId);
+  assert.equal(friendItem.quantity, 2);
+  assert.equal(friendItem.added_by, 'Rahul');
+  assert.equal(friendItem.note, 'extra chutney');
+
+  const hostTranscript = await srv.api(`/genie/conversations/${convo.id}`, { token: host });
+  assert.ok(hostTranscript.data.turns.some(t => t.message.includes('[Friend · Rahul] Add something spicy too!')));
+  assert.ok(hostTranscript.data.turns.some(t => t.message.includes('[Group · Rahul] Added 2 ×')));
+
+  // Revoking closes access cleanly.
+  assert.equal((await srv.api(`/genie/conversations/${convo.id}/share`, { method: 'DELETE', token: host })).status, 204);
+  assert.equal((await srv.api('/shared', { headers: { 'X-Twiggy-Share': collab.data.key } })).status, 404);
+});

@@ -279,18 +279,18 @@
     </div>
   </dialog>
   <dialog id="share-dialog">
-    <h2>Share a read-only snapshot</h2>
-    <p>Anyone with the link can read the messages and order summaries saved so far, including personal details you typed. They cannot edit your cart or see future turns.</p>
-    <p>Links expire after 24 hours. Creating a new link replaces the old one.</p>
-    <p class="fine muted"><strong>Want friends to add dishes?</strong> Close this and click <strong>Invite friends to add dishes</strong> inside the <strong>Cart</strong> tab.</p>
-    <label>Snapshot link <input id="share-url" readonly></label>
+    <h2>Share this chat</h2>
+    <p>Send one link to friends — they can read the chat, suggest dishes, and add items straight to your cart without creating an account. Only you can check out and pay.</p>
+    <label class="budget-any-toggle"><input id="share-allow-group" type="checkbox" checked> Allow friends to add dishes &amp; reply in this chat (no signup needed)</label>
+    <p class="fine muted">Links expire after 24 hours. Creating a new link replaces the old one. Uncheck above for a read-only snapshot.</p>
+    <label>Share link <input id="share-url" readonly></label>
     <p id="share-expiry" class="fine muted"></p>
     <p id="share-notice" role="status"></p>
     <div class="account-actions"><button id="create-share">Create link</button><button type="button" id="copy-share" class="quiet" hidden>Copy link</button><button id="revoke-share" class="quiet">Revoke link</button><button id="close-share" class="quiet">Close</button></div>
   </dialog>
   <dialog id="group-dialog">
-    <h2>Group order invite</h2>
-    <p>Signed-in friends in your city can add dishes from this restaurant for one hour. Your cart budget and both profiles apply, and every friend’s addition appears in your cart and chat. Only you can check out.</p>
+    <h2>Invite friends to add dishes</h2>
+    <p>Send one link — friends can view the chat, leave notes, and add dishes from this restaurant without creating an account. Only you can check out and pay.</p>
     <label>Invite link <input id="group-url" readonly></label>
     <p id="group-expiry" class="fine muted"></p>
     <p id="group-notice" role="status"></p>

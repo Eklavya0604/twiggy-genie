@@ -68,7 +68,20 @@ export function createApp(store, {
   const authenticate = requireBearer(store);
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
   app.get('/api/cities', (_req, res) => res.json({ cities: cityCenters, demo_enabled: enableEval }));
+  const sharedWriteLimit = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false });
   app.get('/api/shared', (req, res) => res.json(store.readShare(schemas.capability.parse(req.get('X-Twiggy-Share')))));
+  app.post('/api/shared/messages', sharedWriteLimit, (req, res) => {
+    const key = schemas.capability.parse(req.get('X-Twiggy-Share'));
+    const body = schemas.sharedGuestMessage.parse(req.body);
+    store.postSharedMessage(key, body);
+    res.status(201).json(store.readShare(key));
+  });
+  app.post('/api/shared/items', sharedWriteLimit, (req, res) => {
+    const key = schemas.capability.parse(req.get('X-Twiggy-Share'));
+    const body = schemas.sharedGuestItem.parse(req.body);
+    store.addSharedItem(key, body);
+    res.status(201).json(store.readShare(key));
+  });
   mountOAuth(app, store, now);
   mountGoogleAuth(app, store, now);
   app.all('/mcp', requireBearer(store, { allowAgent: true }), perAccount(240), mcpHandler(store, mcpAllowedOrigins));
@@ -234,7 +247,10 @@ export function createApp(store, {
   app.get('/api/genie/conversations', (req, res) => res.json(store.conversations(req.user)));
   app.post('/api/genie/conversations', (req, res) => res.status(201).json(store.newConversation(req.user)));
   app.get('/api/genie/conversations/:id', (req, res) => res.json(store.transcript(req.user, schemas.orderId.parse(req.params.id))));
-  app.post('/api/genie/conversations/:id/share', (req, res) => res.json(store.shareChat(req.user, schemas.orderId.parse(req.params.id))));
+  app.post('/api/genie/conversations/:id/share', (req, res) => {
+    const opts = schemas.shareOptions.parse(req.body ?? {});
+    res.json(store.shareChat(req.user, schemas.orderId.parse(req.params.id), { allowGroup: Boolean(opts.allow_group) }));
+  });
   app.delete('/api/genie/conversations/:id/share', (req, res) => {
     store.revokeShare(req.user, schemas.orderId.parse(req.params.id));
     res.sendStatus(204);

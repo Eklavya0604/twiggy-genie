@@ -96,3 +96,20 @@ export const pushSubscription = z.strictObject({
 export const pushUnsubscribe = z.strictObject({
   endpoint: z.string().url().max(2048).optional(),
 });
+export const shareOptions = z.strictObject({
+  allow_group: z.boolean().optional(),
+});
+const guestName = z.string().trim().min(1).max(40);
+export const sharedGuestMessage = z.strictObject({
+  name: guestName,
+  message: z.string().trim().min(1).max(500).refine(
+    text => !/\bBearer\s+\S+|\b(?:sk-|gh[pousr]_)[a-z0-9_-]{16,}/i.test(text),
+    'Remove any token or secret before sending.',
+  ),
+});
+export const sharedGuestItem = z.strictObject({
+  name: guestName,
+  dish_id: dishId,
+  quantity: z.number().int().min(1).max(5).default(1),
+  note: z.string().trim().max(160).optional(),
+});

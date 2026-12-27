@@ -93,6 +93,12 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
   if (!hasColumn('cart_items', 'note')) {
     db.exec('ALTER TABLE cart_items ADD COLUMN note TEXT');
   }
+  if (!hasColumn('shared_chats', 'allow_group')) {
+    db.exec('ALTER TABLE shared_chats ADD COLUMN allow_group INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!hasColumn('shared_chats', 'guest_messages')) {
+    db.exec("ALTER TABLE shared_chats ADD COLUMN guest_messages TEXT NOT NULL DEFAULT '[]'");
+  }
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS orders_idempotency ON orders(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL');
 
   // Prune expired ephemeral rows on startup.
@@ -468,7 +474,7 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       const { title } = conversation(user, id);
       return { id, title, turns: all('SELECT message,answer FROM chat_turns WHERE conversation_id=? ORDER BY id', id) };
     },
-    shareChat(user, id) {
+    shareChat(user, id, { allowGroup = false } = {}) {
       return transaction(() => {
         const { title } = conversation(user, id);
         const turns = all('SELECT message,answer FROM chat_turns WHERE conversation_id=? ORDER BY id', id);
@@ -482,9 +488,10 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
           created_at: new Date(createdAt).toISOString(),
           expires_at: new Date(expiresAt).toISOString(),
         };
-        run('INSERT OR REPLACE INTO shared_chats VALUES(?,?,?,?)', id, createHash('sha256').update(key).digest('hex'),
-          JSON.stringify(snapshot), expiresAt);
-        return { key, expires_at: snapshot.expires_at };
+        run(`INSERT OR REPLACE INTO shared_chats (conversation_id, key_hash, snapshot, expires_at, allow_group, guest_messages)
+          VALUES (?, ?, ?, ?, ?, '[]')`,
+        id, createHash('sha256').update(key).digest('hex'), JSON.stringify(snapshot), expiresAt, allowGroup ? 1 : 0);
+        return { key, expires_at: snapshot.expires_at, allow_group: Boolean(allowGroup) };
       });
     },
     revokeShare(user, id) {
@@ -492,9 +499,113 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       run('DELETE FROM shared_chats WHERE conversation_id=?', id);
     },
     readShare(key) {
-      const row = get('SELECT snapshot FROM shared_chats WHERE key_hash=? AND expires_at>?', createHash('sha256').update(key).digest('hex'), now());
+      const row = get(`SELECT s.conversation_id, s.snapshot, s.allow_group, s.guest_messages, c.user_id AS owner_id
+        FROM shared_chats s JOIN conversations c ON c.id = s.conversation_id
+        WHERE s.key_hash = ? AND s.expires_at > ?`,
+      createHash('sha256').update(key).digest('hex'), now());
       if (!row) throw new CommerceError(404, 'SHARE_NOT_FOUND', 'This link is invalid, expired or revoked.');
-      return JSON.parse(row.snapshot);
+      const snapshot = JSON.parse(row.snapshot);
+      if (!row.allow_group) return snapshot;
+      const owner = currentUser(row.owner_id);
+      const cart = loadCart(owner);
+      let group = null;
+      if (cart.restaurant_id) {
+        try {
+          const restaurant = orderableRestaurant(cart.restaurant_id, owner);
+          const menu = getMenu(owner, cart.restaurant_id, {});
+          const maxTotal = cart.max_total ?? owner.budget ?? null;
+          const remaining = maxTotal === null ? null : Math.max(0, maxTotal - cart.total);
+          group = {
+            restaurant: restaurant.name,
+            city: owner.city,
+            cart_total: cart.total,
+            max_total: maxTotal,
+            remaining,
+            current_items: cart.items.map(item => ({
+              name: item.name,
+              quantity: item.quantity,
+              subtotal: item.subtotal,
+              ...(item.added_by && { added_by: item.added_by }),
+              ...(item.note && { note: item.note }),
+            })),
+            dishes: menu.dishes.filter(dish => !dishRestriction(dish, owner) && dish.price <= (remaining ?? Infinity)),
+          };
+        } catch {
+          group = null;
+        }
+      }
+      return {
+        ...snapshot,
+        allow_group: true,
+        guest_messages: JSON.parse(row.guest_messages || '[]'),
+        group,
+      };
+    },
+    postSharedMessage(key, { name, message }) {
+      return transaction(() => {
+        const row = get(`SELECT s.conversation_id, s.allow_group, s.guest_messages
+          FROM shared_chats s WHERE s.key_hash = ? AND s.expires_at > ?`,
+        createHash('sha256').update(key).digest('hex'), now());
+        if (!row) throw new CommerceError(404, 'SHARE_NOT_FOUND', 'This link is invalid, expired or revoked.');
+        if (!row.allow_group) throw new CommerceError(403, 'SHARE_READ_ONLY', 'This link is read-only.');
+        const time = now();
+        const messages = JSON.parse(row.guest_messages || '[]');
+        messages.push({ name, message, kind: 'message', created_at: new Date(time).toISOString() });
+        const trimmed = messages.slice(-100);
+        run('UPDATE shared_chats SET guest_messages = ? WHERE conversation_id = ?', JSON.stringify(trimmed), row.conversation_id);
+        run('INSERT INTO chat_turns(conversation_id, message, answer) VALUES(?, ?, ?)',
+          row.conversation_id, `[Friend · ${name}] ${message}`, 'Shared with your group.');
+        run('UPDATE conversations SET updated = ? WHERE id = ?', time, row.conversation_id);
+        return { sent: true, guest_messages: trimmed };
+      });
+    },
+    addSharedItem(key, { name, dish_id, quantity = 1, note }) {
+      return transaction(() => {
+        const row = get(`SELECT s.conversation_id, s.allow_group, s.guest_messages, c.user_id AS owner_id
+          FROM shared_chats s JOIN conversations c ON c.id = s.conversation_id
+          WHERE s.key_hash = ? AND s.expires_at > ?`,
+        createHash('sha256').update(key).digest('hex'), now());
+        if (!row) throw new CommerceError(404, 'SHARE_NOT_FOUND', 'This link is invalid, expired or revoked.');
+        if (!row.allow_group) throw new CommerceError(403, 'SHARE_READ_ONLY', 'This link is read-only.');
+        const owner = currentUser(row.owner_id);
+        const cart = loadCart(owner);
+        if (!cart.restaurant_id) {
+          throw new CommerceError(409, 'EMPTY_CART', 'The host hasn’t picked a restaurant yet — leave a suggestion in the chat instead!');
+        }
+        const dish = getDish(dish_id);
+        orderableRestaurant(cart.restaurant_id, owner);
+        if (dish.restaurant_id !== cart.restaurant_id) {
+          throw new CommerceError(409, 'RESTAURANT_MISMATCH', 'A shared cart can contain dishes from only one restaurant.');
+        }
+        checkDish(dish, owner);
+        const existing = cart.items.find(item => item.id === dish.id);
+        const nextQty = (existing?.quantity ?? 0) + quantity;
+        if (nextQty > 99) throw new CommerceError(409, 'QUANTITY_LIMIT', 'Quantity cannot exceed 99 per dish.');
+        const maxTotal = cart.max_total ?? owner.budget ?? null;
+        checkBudget(cart.total - (existing?.subtotal ?? 0) + dish.price * nextQty, maxTotal);
+
+        run(`INSERT INTO carts (user_id, max_total, version) VALUES (?, ?, 1) ON CONFLICT(user_id)
+          DO UPDATE SET max_total = excluded.max_total, version = carts.version + 1`, owner.id, maxTotal);
+        run(`INSERT INTO cart_items (user_id, dish_id, quantity, added_by, note) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, dish_id)
+          DO UPDATE SET quantity = excluded.quantity,
+            added_by = COALESCE(cart_items.added_by, excluded.added_by),
+            note = COALESCE(excluded.note, cart_items.note)`,
+        owner.id, dish.id, nextQty, name, note ?? null);
+        invalidateCheckout(owner.id);
+
+        const time = now();
+        const noteText = note ? ` (${note})` : '';
+        const logText = `Added ${quantity} × ${dish.name}${noteText}`;
+        const updatedCart = loadCart(owner);
+        const messages = JSON.parse(row.guest_messages || '[]');
+        messages.push({ name, message: logText, kind: 'cart', created_at: new Date(time).toISOString() });
+        const trimmed = messages.slice(-100);
+        run('UPDATE shared_chats SET guest_messages = ? WHERE conversation_id = ?', JSON.stringify(trimmed), row.conversation_id);
+        run('INSERT INTO chat_turns(conversation_id, message, answer) VALUES(?, ?, ?)',
+          row.conversation_id, `[Group · ${name}] ${logText}`, `Added to your shared cart (total ₹${updatedCart.total}). Ask to preview your cart when ready to check out.`);
+        run('UPDATE conversations SET updated = ? WHERE id = ?', time, row.conversation_id);
+        return { added: quantity, dish_id: dish.id, total: updatedCart.total };
+      });
     },
     usualDish(user, restaurantName = '') {
       const rows = all(`SELECT json_extract(item.value,'$.id') AS dish_id, count(*) AS order_count

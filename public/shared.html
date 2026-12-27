@@ -15,26 +15,71 @@
 </head>
 <body>
   <header class="top">
-    <div class="brand"><img class="brand-logo" src="/images/logo.svg" alt="Twiggy Genie"></div>
-    <a class="quiet invoice-link" href="/">Open Twiggy Genie →</a>
+    <a class="brand" href="/"><img class="brand-logo" src="/images/logo.svg" alt="Twiggy Genie"></a>
+    <a class="quiet nav-link" href="/">Open Twiggy Genie →</a>
   </header>
-  <main>
-    <section class="panel shared-shell">
-      <div class="shared-head">
-        <div>
-          <p class="eyebrow">TWIGGY GENIE · READ-ONLY SNAPSHOT</p>
-          <h1 id="title">Shared conversation</h1>
-          <p id="shared-meta" class="muted fine">Loading snapshot…</p>
+  <main class="shared-page-wrap">
+    <div id="shared-layout" class="shared-layout">
+      <section class="panel shared-shell">
+        <div class="shared-head">
+          <div>
+            <p id="shared-eyebrow" class="eyebrow">TWIGGY GENIE · SHARED CHAT</p>
+            <h1 id="title">Shared conversation</h1>
+            <p id="shared-meta" class="muted fine">Loading conversation…</p>
+          </div>
+          <button type="button" id="copy-shared-url" class="quiet">Copy link</button>
         </div>
-        <button type="button" id="copy-shared-url" class="quiet">Copy link</button>
-      </div>
-      <div id="turns" class="shared-turns" aria-live="polite"></div>
-      <p id="shared-notice" class="fine muted" role="status"></p>
-      <div class="shared-footer">
-        <span class="muted fine">This is a private read-only snapshot. Future messages and checkout stay private to the owner.</span>
-        <a class="quiet invoice-link" href="/">Start your own order →</a>
-      </div>
-    </section>
+
+        <div id="shared-name-bar" class="shared-name-bar" hidden>
+          <label for="guest-name">Your name (no signup needed)</label>
+          <input id="guest-name" maxlength="40" placeholder="e.g. Rahul" autocomplete="name">
+        </div>
+
+        <div id="turns" class="shared-turns" aria-live="polite"></div>
+
+        <form id="guest-msg-form" class="composer" hidden>
+          <label class="sr-only" for="guest-msg">Message or dish request</label>
+          <input id="guest-msg" maxlength="500" placeholder="Suggest a dish or leave a note…" autocomplete="off" required>
+          <button id="guest-msg-send" type="submit">Send</button>
+        </form>
+
+        <p id="shared-notice" class="fine muted" role="status"></p>
+        <div class="shared-footer">
+          <span id="shared-footer-text" class="muted fine">Only the host can place the order and pay. Private details stay hidden.</span>
+          <a class="quiet invoice-link" href="/">Start your own order →</a>
+        </div>
+      </section>
+
+      <aside id="shared-cart-panel" class="panel shared-cart-panel" aria-label="Shared cart" hidden>
+        <div class="order-card-head">
+          <div>
+            <p class="eyebrow">SHARED CART · NO LOGIN</p>
+            <h2 id="shared-rest-name">Group order</h2>
+          </div>
+          <button type="button" id="shared-refresh" class="quiet">Refresh</button>
+        </div>
+        <p id="shared-cart-meta" class="fine muted"></p>
+        <div id="shared-cart-items" class="group-current-items"></div>
+        <form id="guest-item-form" class="shared-item-form" hidden>
+          <label>Pick a dish <select id="guest-dish"></select></label>
+          <div class="group-row">
+            <label>Qty
+              <select id="guest-qty">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+                <option value="5">5</option>
+              </select>
+            </label>
+            <label>Note (optional) <input id="guest-note" maxlength="160" placeholder="e.g. less spicy"></label>
+          </div>
+          <button id="guest-add-btn" type="submit">+ Add to shared cart</button>
+        </form>
+        <p id="shared-cart-empty" class="muted fine" hidden>The host hasn’t picked a restaurant yet. Leave a suggestion in the chat on the left!</p>
+        <p id="shared-cart-error" class="pf-error fine" role="alert" hidden></p>
+      </aside>
+    </div>
   </main>
 </body>
 </html>

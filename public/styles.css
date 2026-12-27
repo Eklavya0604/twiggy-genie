@@ -434,10 +434,23 @@ dialog::backdrop { background: #0f291c66; }
   border: 1px solid #d4e4d9; font-size: .82rem;
 }
 .group-row { display: grid; grid-template-columns: 5rem 1fr; gap: .5rem; }
-.shared-shell { max-width: 48rem; margin: 1.5rem auto; display: grid; gap: 1.1rem; }
+.shared-page-wrap { max-width: 72rem; margin: 0 auto; padding: 1.25rem 1rem 2.5rem; }
+.shared-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.15rem; align-items: start; }
+.shared-layout.has-cart { grid-template-columns: minmax(0, 1.35fr) minmax(19rem, .95fr); }
+.shared-shell { width: 100%; display: grid; gap: .9rem; }
+.shared-cart-panel { display: grid; gap: .65rem; position: sticky; top: 5.1rem; }
+.shared-name-bar { display: grid; gap: .3rem; padding: .65rem .85rem; border-radius: .75rem; background: #f0fdf4; border: 1px solid #bbf7d0; }
+.shared-name-bar label { font-size: .8rem; font-weight: 700; color: #14532d; }
+.shared-item-form { display: grid; gap: .6rem; padding-top: .5rem; border-top: 1px solid var(--border); }
+.shared-item-form button { width: 100%; min-height: 44px; }
+.bubble.group-msg { background: #f0fdf4; border: 1px dashed #86efac; color: #14532d; }
 .shared-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: .9rem; }
 .shared-head h1 { margin: .35rem 0 .25rem; font-size: clamp(1.35rem, 3vw, 1.9rem); }
-.shared-turns { display: flex; flex-direction: column; gap: .7rem; min-height: 8rem; }
+.shared-turns { display: flex; flex-direction: column; gap: .7rem; min-height: 8rem; max-height: 55vh; overflow-y: auto; }
+@media (max-width: 768px) {
+  .shared-layout.has-cart { grid-template-columns: minmax(0, 1fr); }
+  .shared-cart-panel { position: static; }
+}
 .shared-footer { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: .9rem; }
 .shared-error { padding: 1.25rem; border-radius: .9rem; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
 .shared-error p { margin: .35rem 0 0; }
