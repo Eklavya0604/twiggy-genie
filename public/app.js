@@ -1371,6 +1371,22 @@ async function loadExplore(query = '') {
       info.append(element('strong', `${profile.city} · ${landmark}`));
       info.append(element('small', `Showing ${restaurants?.length ?? 0} open restaurant(s) in ${profile.city}`));
       banner.append(info);
+      const pill = element('button', 'Checking weather…', 'weather-pill');
+      pill.type = 'button';
+      pill.hidden = true;
+      pill.title = 'Ask Genie for a weather-matched meal';
+      pill.addEventListener('click', () => send('Suggest a meal for right now'));
+      banner.append(pill);
+      json('/weather').then(w => {
+        if (!pill.isConnected) return;
+        if (w?.available) {
+          pill.textContent = `${w.emoji} ${w.temperature_c}°C · ${w.condition} · Try ${w.cuisine}`;
+          pill.hidden = false;
+        } else if (w?.cuisine) {
+          pill.textContent = `🍽️ ${w.meal_slot} · Try ${w.cuisine}`;
+          pill.hidden = false;
+        }
+      }).catch(() => {});
     }
     list.replaceChildren();
     if (!restaurants?.length) {

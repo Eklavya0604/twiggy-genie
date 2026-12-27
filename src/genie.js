@@ -90,7 +90,7 @@ function publishPreview(state, result, send, reconfirm = false) {
   }
 }
 
-async function chatTurn({ client, model, message, reply_to, user, state, send, signal, now, authorize, clearCartBudget }) {
+async function chatTurn({ client, model, message, reply_to, user, state, send, signal, now, authorize, clearCartBudget, weatherService }) {
   const hinglish = {
     'mera usual': 'my usual', 'mera usual order karo': 'order my usual',
     'do kar do': 'make it two', 'kuch aur': 'any other option',
@@ -265,12 +265,22 @@ async function chatTurn({ client, model, message, reply_to, user, state, send, s
     }
     return;
   }
-  if (/^(?:suggest|recommend) (?:a meal|something) for (?:right )?now[?.! ]*$/i.test(message)) {
-    const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hourCycle: 'h23' }).format(now()));
-    const meal = hour < 11 ? ['breakfast', 'South Indian'] : hour < 16 ? ['lunch', 'Healthy']
-      : hour < 19 ? ['an evening snack', 'Street Food'] : ['dinner', 'North Indian'];
-    send('delta', { text: `For ${meal[0]} in ${user.city}, I’ll compare ${meal[1]} options within your budget.` });
-    message = `Compare ${meal[1]}`;
+  if (/^(?:suggest|recommend) (?:a meal|something) for (?:right )?now[?.! ]*$/i.test(message)
+    || /\b(?:weather|mausam|baarish|barish|rainy?)\b.*\b(?:suggest|recommend|order|eat|food|meal|khana)\b/i.test(message)) {
+    const suggestion = weatherService ? await weatherService.getSuggestion(user.city) : null;
+    if (suggestion?.available && suggestion.source === 'weather') {
+      send('delta', { text: `${suggestion.emoji} It’s ${suggestion.temperature_c}°C and ${suggestion.condition.toLowerCase()} in ${user.city} — ${suggestion.reason.toLowerCase()}! Comparing ${suggestion.cuisine} options for you.` });
+      message = `Compare ${suggestion.cuisine}`;
+    } else if (suggestion?.available) {
+      send('delta', { text: `${suggestion.emoji} It’s ${suggestion.temperature_c}°C and ${suggestion.condition.toLowerCase()} in ${user.city}. For ${suggestion.meal_slot}, I’ll compare ${suggestion.cuisine} options.` });
+      message = `Compare ${suggestion.cuisine}`;
+    } else {
+      const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hourCycle: 'h23' }).format(now()));
+      const meal = hour < 11 ? ['breakfast', 'South Indian'] : hour < 16 ? ['lunch', 'Healthy']
+        : hour < 19 ? ['an evening snack', 'Street Food'] : ['dinner', 'North Indian'];
+      send('delta', { text: `For ${meal[0]} in ${user.city}, I’ll compare ${meal[1]} options within your budget.` });
+      message = `Compare ${meal[1]}`;
+    }
   }
   const usual = /^(?:(order|get me|what is|what['’]s|show)\s+)?(?:my|the|your) usual(?: from (.{1,100}?))?[?!. ]*$/i.exec(message);
   if (/^(?:clear|empty|reset|remove everything from)\s+(?:my\s+|the\s+)?cart[?!. ]*$/i.test(message)) {
@@ -504,7 +514,7 @@ async function chatTurn({ client, model, message, reply_to, user, state, send, s
     { role: 'assistant', content: answer.slice(0, 1200) || 'I checked Twiggy for that request.' }].slice(-8);
 }
 
-export function genieHandler(store, model, now = Date.now) {
+export function genieHandler(store, model, now = Date.now, weatherService = null) {
   const sessions = new Map();
   let activeTurns = 0;
   return async (req, res) => {
@@ -576,6 +586,7 @@ export function genieHandler(store, model, now = Date.now) {
       await chatTurn({
         ...input, client, model, user: req.user, state, send, signal, now, authorize,
         clearCartBudget: value => store.clearCartBudget(req.user, value),
+        weatherService,
       });
     } catch (error) {
       if (!(error instanceof CommerceError)) {

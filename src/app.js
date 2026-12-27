@@ -13,12 +13,14 @@ import { genieHandler } from './genie.js';
 import { createNotificationEngine } from './notifications.js';
 import { createOllamaModel } from './ollama.js';
 import { createDemoPaymentService, DEMO_BANKS } from './payments.js';
+import { createWeatherService } from './weather.js';
 
 export function createApp(store, {
   now = Date.now, enableEval = false, trustProxy = false, mcpAllowedOrigins = [],
   model = createOllamaModel({ endpoint: 'http://127.0.0.1:11434', model: 'qwen2.5-coder:3b' }),
   notifications = createNotificationEngine(store),
   paymentService = createDemoPaymentService({ now }),
+  weatherService = createWeatherService({ now }),
 } = {}) {
   const app = express();
   app.disable('x-powered-by');
@@ -253,7 +255,10 @@ export function createApp(store, {
     const updated = store.updateProfile(req.user, { ...baseProfile(req.user), saved_addresses: next });
     res.json({ addresses: updated.saved_addresses ?? [], profile: updated });
   });
-  app.post('/api/genie/chat', perAccount(30), genieHandler(store, model, now));
+  app.get('/api/weather', async (req, res) => {
+    res.json(await weatherService.getSuggestion(req.user.city));
+  });
+  app.post('/api/genie/chat', perAccount(30), genieHandler(store, model, now, weatherService));
   app.get('/api/genie/conversations', (req, res) => res.json(store.conversations(req.user)));
   app.post('/api/genie/conversations', (req, res) => res.status(201).json(store.newConversation(req.user)));
   app.get('/api/genie/conversations/:id', (req, res) => res.json(store.transcript(req.user, schemas.orderId.parse(req.params.id))));

@@ -268,11 +268,16 @@ details label { margin: .5rem 0; }
 /* Right sidebar tabs */
 .side-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; margin-bottom: .9rem; padding: .25rem; background: #edf5ef; border-radius: .75rem; min-width: 0; }
 .city-banner {
-  display: flex; align-items: center; gap: .75rem;
+  display: flex; align-items: center; gap: .75rem; flex-wrap: wrap;
   padding: .75rem 1rem; margin-bottom: .9rem; border-radius: .95rem;
   background: linear-gradient(120deg, #0f291c 0%, #15803d 100%);
   color: #fff; box-shadow: 0 8px 20px #14532d1f;
 }
+.weather-pill {
+  margin-left: auto; padding: .34rem .72rem; border-radius: 999px; font-size: .76rem; font-weight: 650;
+  background: #ffffff24; color: #fff; border: 1px solid #ffffff45; white-space: nowrap;
+}
+.weather-pill:hover:not(:disabled) { background: #ffffff38; }
 .city-banner .city-icon { font-size: 1.6rem; line-height: 1; }
 .city-banner strong { display: block; font-size: 1rem; }
 .city-banner small { color: #dcfce7; font-size: .78rem; }
