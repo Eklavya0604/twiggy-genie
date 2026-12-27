@@ -195,12 +195,141 @@ function showAccount(nextProfile) {
   byId('welcome').hidden = Boolean(profile);
   byId('workspace').hidden = !profile;
   byId('account-actions').hidden = !profile;
+  const locWrap = byId('header-loc-wrap');
+  if (locWrap) locWrap.hidden = !profile;
+  const locLabel = byId('header-loc-label');
+  if (locLabel && profile) {
+    const matched = (profile.saved_addresses ?? []).find(a => a.address === profile.address?.label);
+    locLabel.textContent = matched ? `${matched.label} · ${profile.city}` : (profile.address?.label || profile.city);
+  }
   const cityPill = byId('welcome-city-pill');
   if (cityPill) cityPill.hidden = Boolean(profile);
   const fab = byId('genie-fab');
   if (fab) fab.hidden = !profile;
   byId('delivery-city').textContent = profile ? `DELIVERING IN ${profile.city.toUpperCase()}` : '';
 }
+
+function closeLocMenu() {
+  const menu = byId('header-loc-menu');
+  const btn = byId('header-loc-btn');
+  if (menu) menu.hidden = true;
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+  const err = byId('loc-err');
+  if (err) err.hidden = true;
+}
+
+function renderLocMenu() {
+  if (!profile || !cities) return;
+  const chips = byId('loc-city-chips');
+  if (chips) {
+    chips.replaceChildren(...Object.keys(cities).map(city => {
+      const btn = element('button', city, `wl-chip${city === profile.city ? ' active' : ''}`);
+      btn.type = 'button';
+      btn.addEventListener('click', async () => {
+        if (city === profile.city) return closeLocMenu();
+        if (currentCart.items.length && !confirm(`Switching to ${city} will clear your current cart. Continue?`)) return;
+        const err = byId('loc-err');
+        try {
+          const updated = await json('/profile', { method: 'PATCH', body: { city } });
+          showAccount(updated);
+          renderCart(await json('/cart'));
+          clearPreview();
+          renderAccountPanel();
+          loadExplore(byId('explore-search')?.value ?? '');
+          renderLocMenu();
+        } catch (error) {
+          if (err) { err.textContent = error.message; err.hidden = false; }
+        }
+      });
+      return btn;
+    }));
+  }
+  const savedList = byId('loc-saved-list');
+  if (savedList) {
+    savedList.replaceChildren();
+    const saved = profile.saved_addresses ?? [];
+    if (!saved.length) {
+      savedList.append(element('p', 'No saved addresses yet — add one below.', 'muted fine'));
+    } else {
+      for (const item of saved) {
+        const active = profile.address?.label === item.address;
+        const btn = element('button', undefined, `loc-saved-item${active ? ' active' : ''}`);
+        btn.type = 'button';
+        const info = element('div');
+        info.append(element('strong', item.label));
+        info.append(element('small', [item.recipient, item.address].filter(Boolean).join(' · ')));
+        btn.append(info, element('span', active ? 'Active' : 'Use', active ? 'badge delivered' : 'loc-use-text'));
+        btn.addEventListener('click', async () => {
+          const err = byId('loc-err');
+          try {
+            const [lat, lng] = cities[profile.city] ?? [profile.address.lat, profile.address.lng];
+            const updated = await json('/profile', {
+              method: 'PATCH',
+              body: { address: { label: item.address, lat, lng } },
+            });
+            showAccount(updated);
+            renderAccountPanel();
+            loadExplore(byId('explore-search')?.value ?? '');
+            closeLocMenu();
+          } catch (error) {
+            if (err) { err.textContent = error.message; err.hidden = false; }
+          }
+        });
+        savedList.append(btn);
+      }
+    }
+  }
+}
+
+byId('header-loc-btn')?.addEventListener('click', event => {
+  event.stopPropagation();
+  const menu = byId('header-loc-menu');
+  const open = menu.hidden;
+  menu.hidden = !open;
+  event.currentTarget.setAttribute('aria-expanded', String(open));
+  if (open) renderLocMenu();
+});
+byId('header-loc-close')?.addEventListener('click', closeLocMenu);
+document.addEventListener('click', event => {
+  const wrap = byId('header-loc-wrap');
+  if (wrap && !wrap.contains(event.target)) closeLocMenu();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeLocMenu();
+});
+byId('loc-add-form')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const err = byId('loc-err');
+  const submit = byId('loc-add-submit');
+  if (err) err.hidden = true;
+  const label = byId('loc-addr-label').value.trim();
+  const addressText = byId('loc-addr-text').value.trim();
+  if (!label || !addressText) return;
+  submit.disabled = true;
+  try {
+    const entry = {
+      label,
+      address: addressText,
+      ...(byId('loc-addr-recipient').value.trim() && { recipient: byId('loc-addr-recipient').value.trim() }),
+      ...(byId('loc-addr-phone').value.trim() && { phone: byId('loc-addr-phone').value.trim() }),
+    };
+    await json('/profile/addresses', { method: 'POST', body: entry });
+    const [lat, lng] = cities[profile.city] ?? [profile.address.lat, profile.address.lng];
+    const updated = await json('/profile', {
+      method: 'PATCH',
+      body: { address: { label: addressText, lat, lng } },
+    });
+    byId('loc-add-form').reset();
+    showAccount(updated);
+    renderAccountPanel();
+    loadExplore(byId('explore-search')?.value ?? '');
+    closeLocMenu();
+  } catch (error) {
+    if (err) { err.textContent = error.message; err.hidden = false; }
+  } finally {
+    submit.disabled = false;
+  }
+});
 
 function clearPreview() {
   replyTo = null;

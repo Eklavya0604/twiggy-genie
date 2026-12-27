@@ -19,7 +19,43 @@
 </head>
 <body>
   <header class="top">
-    <div class="brand"><img class="brand-logo" src="/images/logo.svg" alt="Twiggy Genie"></div>
+    <div class="header-left">
+      <div class="brand"><img class="brand-logo" src="/images/logo.svg" alt="Twiggy Genie"></div>
+      <div id="header-loc-wrap" class="header-loc-wrap" hidden>
+        <button type="button" id="header-loc-btn" class="quiet header-loc-btn" aria-expanded="false" aria-haspopup="dialog" aria-controls="header-loc-menu">
+          <span class="loc-pin" aria-hidden="true">📍</span>
+          <span class="loc-text">
+            <small>Delivering to</small>
+            <strong id="header-loc-label">Bengaluru</strong>
+          </span>
+          <span aria-hidden="true" class="loc-caret">▾</span>
+        </button>
+        <div id="header-loc-menu" class="header-loc-menu" role="dialog" aria-label="Change delivery address" hidden>
+          <div class="loc-menu-head">
+            <strong>Delivery location</strong>
+            <button type="button" id="header-loc-close" class="quiet loc-close-btn" aria-label="Close">×</button>
+          </div>
+          <p class="eyebrow">CITY</p>
+          <div id="loc-city-chips" class="wl-chips"></div>
+          <p class="eyebrow loc-sub-eyebrow">SAVED ADDRESSES</p>
+          <div id="loc-saved-list" class="loc-saved-list"></div>
+          <form id="loc-add-form" class="loc-add-form">
+            <p class="eyebrow">+ ADD NEW ADDRESS</p>
+            <input id="loc-addr-label" placeholder="Label (e.g. Home, Office, Friend)" maxlength="60" required>
+            <input id="loc-addr-text" placeholder="Full delivery address" maxlength="250" required>
+            <div class="loc-add-row">
+              <input id="loc-addr-recipient" placeholder="Recipient (opt.)" maxlength="80">
+              <input id="loc-addr-phone" placeholder="Phone (opt.)" maxlength="20">
+            </div>
+            <p id="loc-err" class="pf-error fine" role="alert" hidden></p>
+            <div class="account-actions">
+              <button type="submit" id="loc-add-submit">Save &amp; deliver here</button>
+              <a class="quiet nav-link" href="/profile#addresses">Manage all →</a>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
     <button type="button" id="welcome-city-pill" class="quiet welcome-city-pill" hidden><span aria-hidden="true">📍</span> <span id="welcome-city-label">Bengaluru</span> <span aria-hidden="true">▾</span></button>
     <div id="account-actions" class="account-actions" hidden>
       <button id="connect-agent" class="quiet">Connect an AI agent</button>
