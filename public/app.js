@@ -414,6 +414,7 @@ function renderCart(cart) {
   if (clearBtn) clearBtn.hidden = !cart.items.length;
   lines.replaceChildren();
   if (!cart.items.length) {
+    resetCartCheckout(false);
     lines.append(element('p', 'Your cart is empty. Ask Genie to find something for you.', 'muted'));
     return;
   }
@@ -429,7 +430,106 @@ function renderCart(cart) {
   const total = element('div', undefined, 'line total');
   total.append(element('span', 'Total'), element('span', money(cart.total)));
   lines.append(total);
+  const checkoutBox = byId('cart-checkout');
+  const placeBtn = byId('cart-place-btn');
+  const confirmBox = byId('cart-confirm-box');
+  const errBox = byId('cart-checkout-error');
+  if (checkoutBox && placeBtn) {
+    checkoutBox.hidden = false;
+    placeBtn.hidden = false;
+    placeBtn.disabled = false;
+    placeBtn.textContent = `Place order · ${money(cart.total)}`;
+  }
+  if (confirmBox) {
+    confirmBox.hidden = true;
+    confirmBox.replaceChildren();
+  }
+  if (errBox) errBox.hidden = true;
 }
+
+function resetCartCheckout(hasItems) {
+  const checkoutBox = byId('cart-checkout');
+  if (checkoutBox) checkoutBox.hidden = !hasItems;
+  const placeBtn = byId('cart-place-btn');
+  if (placeBtn) {
+    placeBtn.hidden = !hasItems;
+    placeBtn.disabled = false;
+  }
+  const confirmBox = byId('cart-confirm-box');
+  if (confirmBox) {
+    confirmBox.hidden = true;
+    confirmBox.replaceChildren();
+  }
+  const errBox = byId('cart-checkout-error');
+  if (errBox) errBox.hidden = true;
+}
+
+function showCartConfirm(preview, reconfirm = false) {
+  const placeBtn = byId('cart-place-btn');
+  const confirmBox = byId('cart-confirm-box');
+  const errBox = byId('cart-checkout-error');
+  if (!confirmBox) return;
+  if (errBox) errBox.hidden = true;
+  if (placeBtn) placeBtn.hidden = true;
+
+  confirmBox.replaceChildren();
+  confirmBox.append(element('strong', reconfirm ? 'High-value order check (> ₹2,000)' : 'Confirm your order'));
+  confirmBox.append(element('p', `${money(preview.total)} · ${preview.eta_minutes} min ETA · ${preview.address?.label ?? profile?.address?.label ?? ''}`, 'fine muted'));
+  if (reconfirm) {
+    confirmBox.append(element('p', 'Please confirm one more time to place this order above ₹2,000.', 'fine'));
+  }
+  const idempotencyKey = crypto.randomUUID();
+  const confirm = element('button', reconfirm ? `Confirm ${money(preview.total)} order` : `Yes, place order · ${money(preview.total)}`);
+  confirm.type = 'button';
+  const back = element('button', 'Cancel', 'quiet');
+  back.type = 'button';
+  back.onclick = () => resetCartCheckout(currentCart.items.length > 0);
+  confirm.onclick = async () => {
+    confirm.disabled = true;
+    back.disabled = true;
+    try {
+      const result = await json('/orders', {
+        method: 'POST',
+        body: { confirmation_id: preview.confirmation_id, idempotency_key: idempotencyKey },
+      });
+      if (result.status === 'RECONFIRM_REQUIRED') {
+        showCartConfirm(result, true);
+        return;
+      }
+      renderCart(await json('/cart'));
+      showOrder(result.order);
+      document.querySelector('[data-tab="orders"]')?.click();
+    } catch (error) {
+      if (errBox) {
+        errBox.textContent = error.message;
+        errBox.hidden = false;
+      }
+      confirm.disabled = false;
+      back.disabled = false;
+    }
+  };
+  const actions = element('div', undefined, 'account-actions');
+  actions.append(confirm, back);
+  confirmBox.append(actions);
+  confirmBox.hidden = false;
+}
+
+byId('cart-place-btn')?.addEventListener('click', async () => {
+  const placeBtn = byId('cart-place-btn');
+  const errBox = byId('cart-checkout-error');
+  if (errBox) errBox.hidden = true;
+  placeBtn.disabled = true;
+  try {
+    const preview = await json('/orders/preview', { method: 'POST' });
+    showCartConfirm(preview, false);
+  } catch (error) {
+    if (errBox) {
+      errBox.textContent = error.message;
+      errBox.hidden = false;
+    }
+    placeBtn.disabled = false;
+  }
+});
 
 function scrollChatToBottom() {
   requestAnimationFrame(() => {
