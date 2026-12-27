@@ -1422,15 +1422,84 @@ async function send(message) {
   }
 }
 
+let resetToken = /^#reset=([A-Za-z0-9_-]{43})$/.exec(location.hash)?.[1] ?? null;
+function setAuthView(view) {
+  byId('auth-form').hidden = view !== 'auth';
+  byId('forgot-form').hidden = view !== 'forgot';
+  byId('reset-form').hidden = view !== 'reset';
+  byId('auth-toggle').hidden = view !== 'auth';
+  byId('forgot-open').hidden = view !== 'auth' || signup;
+  byId('auth-error').textContent = '';
+  byId('auth-notice').hidden = true;
+  if (view === 'forgot') byId('auth-title').textContent = 'Reset your password';
+  else if (view === 'reset') byId('auth-title').textContent = 'Set a new password';
+  else byId('auth-title').textContent = signup ? 'Create an account' : 'Sign in';
+}
+if (resetToken) setAuthView('reset');
+byId('forgot-open')?.addEventListener('click', () => {
+  byId('forgot-form').elements.email.value = authForm.elements.email.value;
+  setAuthView('forgot');
+});
+byId('forgot-back')?.addEventListener('click', () => setAuthView('auth'));
+byId('reset-back')?.addEventListener('click', () => {
+  resetToken = null;
+  history.replaceState(null, '', location.pathname);
+  setAuthView('auth');
+});
+byId('forgot-form')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const btn = byId('forgot-submit');
+  btn.disabled = true;
+  byId('auth-error').textContent = '';
+  byId('auth-notice').hidden = true;
+  try {
+    const email = event.currentTarget.elements.email.value.trim();
+    const res = await json('/auth/forgot-password', { body: { email } });
+    byId('auth-notice').textContent = res.message;
+    byId('auth-notice').hidden = false;
+  } catch (error) {
+    byId('auth-error').textContent = error.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+byId('reset-form')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const password = form.elements.password.value;
+  const confirm = form.elements.confirm.value;
+  byId('auth-error').textContent = '';
+  byId('auth-notice').hidden = true;
+  if (password !== confirm) {
+    byId('auth-error').textContent = 'Passwords do not match.';
+    return;
+  }
+  const btn = byId('reset-submit');
+  btn.disabled = true;
+  try {
+    const res = await json('/auth/reset-password', { body: { token: resetToken, password } });
+    resetToken = null;
+    form.reset();
+    history.replaceState(null, '', location.pathname);
+    signup = false;
+    setAuthView('auth');
+    byId('auth-notice').textContent = res.message;
+    byId('auth-notice').hidden = false;
+  } catch (error) {
+    byId('auth-error').textContent = error.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 byId('auth-toggle').addEventListener('click', () => {
   signup = !signup;
   byId('signup-profile').hidden = true;
   for (const field of byId('signup-profile').querySelectorAll('input, select')) field.disabled = true;
-  byId('auth-title').textContent = signup ? 'Create an account' : 'Sign in';
   byId('auth-submit').textContent = signup ? 'Create account' : 'Sign in';
   byId('auth-toggle').textContent = signup ? 'Already have an account? Sign in' : 'Create an account';
   authForm.elements.password.autocomplete = signup ? 'new-password' : 'current-password';
-  byId('auth-error').textContent = '';
+  setAuthView('auth');
 });
 authForm.addEventListener('submit', async event => {
   event.preventDefault();

@@ -748,6 +748,13 @@ dialog::backdrop { background: #0f291c66; }
   animation: twiggy-spin .75s linear infinite;
 }
 @keyframes twiggy-spin { to { transform: rotate(360deg); } }
+.auth-forgot-row { display: flex; justify-content: flex-end; margin: -.35rem 0 .2rem; }
+.link-btn {
+  background: transparent; border: 0; color: var(--accent); padding: .15rem .1rem;
+  font-size: .82rem; font-weight: 700; cursor: pointer; text-decoration: none;
+}
+.link-btn:hover { text-decoration: underline; background: transparent; }
+#forgot-form, #reset-form { display: grid; gap: .65rem; }
 .docs-wrap { display: grid; gap: 1rem; }
 .docs-filter-row input { width: 100%; }
 .docs-live-out, .docs-curl {

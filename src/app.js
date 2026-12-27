@@ -25,6 +25,7 @@ export function createApp(store, {
   weatherService = createWeatherService({ now }),
   riderHost = (process.env.RIDER_HOST ?? 'riderstwiggy.adityavaish.dev').trim().toLowerCase(),
   customerHost = (process.env.CUSTOMER_HOST ?? 'twiggy.adityavaish.dev').trim().toLowerCase(),
+  sendResetEmail = null,
 } = {}) {
   const app = express();
   app.disable('x-powered-by');
@@ -166,6 +167,55 @@ export function createApp(store, {
     const session = createSession(now());
     store.addSession(row.id, session);
     sendSession(req, res, session, store.authenticate(session.hash));
+  });
+
+  app.post('/api/auth/forgot-password', authLimit, async (req, res) => {
+    const { email } = schemas.forgotPassword.parse(req.body);
+    const resendKey = process.env.RESEND_API_KEY ?? '';
+    const emailConfigured = Boolean(sendResetEmail || resendKey);
+    const genericMessage = emailConfigured
+      ? 'If an account exists for that email, a password reset link has been sent (valid for 15 minutes).'
+      : 'Email delivery is not configured on this server yet. If you signed up with Google, use Continue with Google — or set RESEND_API_KEY on the server to enable reset emails.';
+    if (emailConfigured) {
+      const cred = createCredential();
+      const exists = store.createPasswordReset(email, cred.hash);
+      if (exists) {
+        const origin = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+        const resetUrl = `${origin}/#reset=${cred.token}`;
+        try {
+          if (sendResetEmail) {
+            await sendResetEmail({ to: email, resetUrl });
+          } else {
+            await fetch('https://api.resend.com/emails', {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${resendKey}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                from: process.env.EMAIL_FROM || 'Twiggy Genie <onboarding@resend.dev>',
+                to: [email],
+                subject: 'Reset your Twiggy Genie password',
+                text: `Reset your Twiggy Genie password (valid for 15 minutes):\n\n${resetUrl}\n\nIf you did not request this, you can safely ignore this email.`,
+              }),
+              signal: AbortSignal.timeout(10_000),
+            });
+          }
+        } catch {
+          console.error('Password reset email dispatch failed.');
+        }
+      }
+    }
+    res.json({ ok: true, email_configured: emailConfigured, message: genericMessage });
+  });
+
+  app.post('/api/auth/reset-password', authLimit, async (req, res) => {
+    const { token, password } = schemas.resetPassword.parse(req.body);
+    const passwordHash = await hashPassword(password);
+    if (!store.resetPasswordWithToken(hashToken(token), passwordHash)) {
+      throw new CommerceError(400, 'INVALID_RESET_TOKEN', 'This reset link is invalid or has expired. Request a new one.');
+    }
+    res.json({ ok: true, message: 'Password updated! Sign in with your new password.' });
   });
 
   // Separate modular auth & routes for delivery agents (riders).

@@ -65,6 +65,11 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       code TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), client_id TEXT NOT NULL,
       client_name TEXT NOT NULL, redirect_uri TEXT NOT NULL, code_challenge TEXT NOT NULL, expires_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS password_resets (
+      token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS password_resets_by_user ON password_resets(user_id);
     CREATE TABLE IF NOT EXISTS app_settings (
       key TEXT PRIMARY KEY, value TEXT NOT NULL
     );
@@ -168,6 +173,7 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
   db.prepare('DELETE FROM shared_chats WHERE expires_at <= ?').run(startupTime);
   db.prepare('DELETE FROM group_invites WHERE expires_at <= ?').run(startupTime);
   db.prepare('DELETE FROM oauth_codes WHERE expires_at <= ?').run(startupTime);
+  db.prepare('DELETE FROM password_resets WHERE expires_at <= ?').run(startupTime);
   db.prepare('DELETE FROM rider_sessions WHERE expires_at <= ?').run(startupTime);
 
   const get = (sql, ...args) => db.prepare(sql).get(...args);
@@ -850,6 +856,28 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       return row ? publicUser(row) : null;
     },
     revokeSession: hash => run('DELETE FROM sessions WHERE token_hash = ?', hash),
+    createPasswordReset(email, tokenHash, ttlMs = 15 * 60_000) {
+      return transaction(() => {
+        const user = get('SELECT id FROM users WHERE email = ?', email);
+        if (!user) return false;
+        const time = now();
+        run('DELETE FROM password_resets WHERE user_id = ? OR expires_at <= ?', user.id, time);
+        run('INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
+          tokenHash, user.id, time + ttlMs);
+        return true;
+      });
+    },
+    resetPasswordWithToken(tokenHash, passwordHash) {
+      return transaction(() => {
+        const time = now();
+        const row = get('SELECT user_id FROM password_resets WHERE token_hash = ? AND expires_at > ?', tokenHash, time);
+        if (!row) return false;
+        run('UPDATE users SET password_hash = ? WHERE id = ?', passwordHash, row.user_id);
+        run('DELETE FROM password_resets WHERE user_id = ?', row.user_id);
+        run('DELETE FROM sessions WHERE user_id = ?', row.user_id);
+        return true;
+      });
+    },
     issueAgentToken(user, name, credential) {
       const createdAt = now();
       const account = get('SELECT email FROM users WHERE id=?', user.id);

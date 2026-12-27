@@ -45,6 +45,13 @@ export const credentials = z.strictObject({
   password: z.string().min(8).max(128),
 });
 export const signup = credentials.extend({ profile: profile.optional() });
+export const forgotPassword = z.strictObject({
+  email: z.email().max(254).transform(value => value.toLowerCase()),
+});
+export const resetPassword = z.strictObject({
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  password: z.string().min(8).max(128),
+});
 
 export const restaurantId = z.string().regex(/^R\d{3}$/);
 export const dishId = z.string().regex(/^D\d{4}$/);
