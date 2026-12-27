@@ -10,6 +10,7 @@ const TIMELINE_STAGES = [
 let profile = null;
 let cities = {};
 let swRegistration = null;
+let editingAddressIndex = null;
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -104,6 +105,69 @@ function renderAddresses() {
     return;
   }
   saved.forEach((item, index) => {
+    if (editingAddressIndex === index) {
+      const form = element('form', undefined, 'addr-card editing');
+      form.append(element('strong', `Edit "${item.label}"`));
+      const grid = element('div', undefined, 'addr-edit-grid');
+      const labelInput = element('input');
+      labelInput.value = item.label ?? '';
+      labelInput.placeholder = 'Label (e.g. Home, Friend - Rahul)';
+      labelInput.maxLength = 60;
+      labelInput.required = true;
+      labelInput.setAttribute('aria-label', 'Address label');
+      const recipientInput = element('input');
+      recipientInput.value = item.recipient ?? '';
+      recipientInput.placeholder = 'Recipient name (optional)';
+      recipientInput.maxLength = 80;
+      recipientInput.setAttribute('aria-label', 'Recipient name');
+      const phoneInput = element('input');
+      phoneInput.value = item.phone ?? '';
+      phoneInput.placeholder = 'Phone (optional)';
+      phoneInput.maxLength = 20;
+      phoneInput.setAttribute('aria-label', 'Recipient phone');
+      const textInput = element('input', undefined, 'addr-edit-text');
+      textInput.value = item.address ?? '';
+      textInput.placeholder = 'Full delivery address';
+      textInput.maxLength = 250;
+      textInput.required = true;
+      textInput.setAttribute('aria-label', 'Full delivery address');
+      grid.append(labelInput, recipientInput, phoneInput, textInput);
+      const actions = element('div', undefined, 'account-actions');
+      const saveBtn = element('button', 'Save changes');
+      saveBtn.type = 'submit';
+      const cancelBtn = element('button', 'Cancel', 'quiet');
+      cancelBtn.type = 'button';
+      cancelBtn.onclick = () => {
+        editingAddressIndex = null;
+        renderAddresses();
+      };
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        saveBtn.disabled = true;
+        try {
+          const body = {
+            label: labelInput.value.trim(),
+            address: textInput.value.trim(),
+            ...(recipientInput.value.trim() && { recipient: recipientInput.value.trim() }),
+            ...(phoneInput.value.trim() && { phone: phoneInput.value.trim() }),
+          };
+          const res = await json(`/profile/addresses/${index}`, { method: 'PUT', body });
+          profile = res.profile;
+          editingAddressIndex = null;
+          syncHeader();
+          fillForm();
+          renderAddresses();
+          showNotice(`Updated address "${body.label}".`);
+        } catch (error) {
+          showError(error.message);
+          saveBtn.disabled = false;
+        }
+      });
+      actions.append(saveBtn, cancelBtn);
+      form.append(grid, actions);
+      list.append(form);
+      return;
+    }
     const card = element('div', undefined, 'addr-card');
     const info = element('div');
     const title = element('strong', item.label);
@@ -112,7 +176,7 @@ function renderAddresses() {
     }
     info.append(title);
     info.append(element('small', [item.recipient, item.phone, item.address].filter(Boolean).join(' · ')));
-    const actions = element('div', undefined, 'account-actions');
+    const actions = element('div', undefined, 'account-actions addr-actions');
     const useBtn = element('button', 'Use active', 'quiet');
     useBtn.type = 'button';
     useBtn.onclick = async () => {
@@ -130,19 +194,28 @@ function renderAddresses() {
         showError(error.message);
       }
     };
+    const editBtn = element('button', 'Edit', 'quiet');
+    editBtn.type = 'button';
+    editBtn.onclick = () => {
+      showNotice('');
+      editingAddressIndex = index;
+      renderAddresses();
+    };
     const delBtn = element('button', 'Remove', 'quiet');
     delBtn.type = 'button';
     delBtn.onclick = async () => {
       try {
         const res = await json(`/profile/addresses/${index}`, { method: 'DELETE' });
         profile = res.profile;
+        if (editingAddressIndex === index) editingAddressIndex = null;
+        else if (editingAddressIndex !== null && index < editingAddressIndex) editingAddressIndex -= 1;
         renderAddresses();
         showNotice(`Removed "${item.label}".`);
       } catch (error) {
         showError(error.message);
       }
     };
-    actions.append(useBtn, delBtn);
+    actions.append(useBtn, editBtn, delBtn);
     card.append(info, actions);
     list.append(card);
   });

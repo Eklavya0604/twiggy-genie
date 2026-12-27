@@ -199,6 +199,35 @@ test('dedicated /profile page and PATCH /api/profile + /api/profile/addresses ro
     const list = await ctx.req('/profile/addresses', { token: ctx.token });
     assert.equal(list.data.addresses[0].label, 'Office');
 
+    const setActive = await ctx.req('/profile', {
+      method: 'PATCH', token: ctx.token,
+      body: { address: { label: 'MG Road, Bengaluru', lat: patched.data.address.lat, lng: patched.data.address.lng } },
+    });
+    assert.equal(setActive.status, 200);
+
+    const edited = await ctx.req('/profile/addresses/0', {
+      method: 'PUT', token: ctx.token,
+      body: { label: 'HQ', address: 'Connaught Place, Delhi', recipient: 'Arvind', phone: '9936677230' },
+    });
+    assert.equal(edited.status, 200);
+    assert.equal(edited.data.addresses[0].label, 'HQ');
+    assert.equal(edited.data.addresses[0].recipient, 'Arvind');
+    assert.equal(edited.data.addresses[0].phone, '9936677230');
+    assert.equal(edited.data.addresses[0].address, 'Connaught Place, Delhi');
+    assert.equal(edited.data.profile.address.label, 'Connaught Place, Delhi');
+
+    const editMissing = await ctx.req('/profile/addresses/99', {
+      method: 'PUT', token: ctx.token,
+      body: { label: 'Ghost', address: 'Nowhere' },
+    });
+    assert.equal(editMissing.status, 404);
+
+    const editBadIdx = await ctx.req('/profile/addresses/abc', {
+      method: 'PUT', token: ctx.token,
+      body: { label: 'Bad', address: 'Nowhere' },
+    });
+    assert.equal(editBadIdx.status, 400);
+
     const removed = await ctx.req('/profile/addresses/0', { method: 'DELETE', token: ctx.token });
     assert.equal(removed.status, 200);
     assert.equal(removed.data.addresses.length, 0);

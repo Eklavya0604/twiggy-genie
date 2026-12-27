@@ -268,6 +268,24 @@ export function createApp(store, {
     const updated = store.updateProfile(req.user, { ...baseProfile(req.user), saved_addresses: next });
     res.status(201).json({ addresses: updated.saved_addresses ?? [], profile: updated });
   });
+  app.put('/api/profile/addresses/:index', (req, res) => {
+    const raw = req.params.index;
+    if (!/^\d+$/.test(raw)) throw new CommerceError(400, 'INVALID_INPUT', 'Address index must be a non-negative integer.');
+    const index = Number(raw);
+    const existing = req.user.saved_addresses ?? [];
+    if (index < 0 || index >= existing.length) {
+      throw new CommerceError(404, 'ADDRESS_NOT_FOUND', 'Saved address not found.');
+    }
+    const entry = schemas.savedAddress.parse(req.body);
+    const previous = existing[index];
+    const next = existing.map((item, i) => (i === index ? entry : item));
+    const current = baseProfile(req.user);
+    const address = req.user.address?.label === previous.address
+      ? { ...current.address, label: entry.address }
+      : current.address;
+    const updated = store.updateProfile(req.user, { ...current, address, saved_addresses: next });
+    res.json({ addresses: updated.saved_addresses ?? [], profile: updated });
+  });
   app.delete('/api/profile/addresses/:index', (req, res) => {
     const raw = req.params.index;
     if (!/^\d+$/.test(raw)) throw new CommerceError(400, 'INVALID_INPUT', 'Address index must be a non-negative integer.');

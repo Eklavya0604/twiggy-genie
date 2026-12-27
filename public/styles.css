@@ -479,6 +479,10 @@ dialog::backdrop { background: #0f291c66; }
 .addr-card strong { display: block; font-size: .88rem; color: #0f291c; }
 .addr-card small { color: var(--muted); font-size: .78rem; }
 .addr-card .account-actions button { padding: .35rem .6rem; font-size: .78rem; }
+.addr-actions { flex-wrap: wrap; justify-content: flex-end; flex-shrink: 0; }
+.addr-card.editing { flex-direction: column; align-items: stretch; border-color: #15803d; background: #f2fbf5; padding: .75rem; }
+.addr-edit-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin: .5rem 0 .65rem; }
+.addr-edit-grid .addr-edit-text { grid-column: 1 / -1; }
 #profile-form .account-actions { justify-content: flex-end; margin-top: .75rem; }
 @media (max-width: 768px) {
   .pf-layout { grid-template-columns: 1fr; grid-template-rows: auto 1fr; min-height: 0; }
@@ -490,7 +494,9 @@ dialog::backdrop { background: #0f291c66; }
   .pf-nav::-webkit-scrollbar { display: none; }
   .pf-group { display: none; }
   .pf-nav-btn { width: auto; flex: 0 0 auto; white-space: nowrap; text-align: center; padding: .48rem .85rem; }
-  #edit-profile, .addr-add-grid { grid-template-columns: 1fr; }
+  #edit-profile, .addr-add-grid, .addr-edit-grid { grid-template-columns: 1fr; }
+  .addr-card { flex-direction: column; align-items: stretch; }
+  .addr-actions { justify-content: flex-start; }
 }
 #agent-dialog {
   width: min(62rem, calc(100vw - 2rem));
