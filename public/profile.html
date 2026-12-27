@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Profile · Twiggy Genie</title>
+  <link rel="icon" href="/images/favicon.ico" sizes="any">
+  <link rel="icon" href="/images/logo.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/images/logo.svg">
+  <meta name="theme-color" content="#047857">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/profile.js"></script>
+</head>
+<body class="profile-page-body">
+  <header class="top">
+    <a class="brand" href="/"><img class="brand-logo" src="/images/logo.svg" alt="Twiggy Genie"></a>
+    <div class="account-actions">
+      <a class="quiet nav-link" href="/">← Back to Twiggy</a>
+      <button id="pf-logout" type="button" class="quiet" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <main class="pf-page-wrap">
+    <section id="pf-signed-out" class="panel pf-signed-out" hidden>
+      <p class="eyebrow">MY ACCOUNT</p>
+      <h1>Sign in to view your profile</h1>
+      <p class="muted">Manage your delivery city, diet, allergens, saved addresses, order history, and phone alerts.</p>
+      <a class="primary-link" href="/">Go to sign in</a>
+    </section>
+
+    <section id="pf-shell" class="pf-page-card" hidden>
+      <div class="pf-banner">
+        <div class="pf-identity">
+          <div id="pf-avatar" class="pf-avatar" aria-hidden="true">T</div>
+          <div>
+            <h1 id="pf-title">My Account</h1>
+            <p id="pf-subtitle" class="pf-sub">Loading profile…</p>
+          </div>
+        </div>
+        <a class="quiet nav-link pf-back-btn" href="/">Back to ordering</a>
+      </div>
+
+      <div class="pf-layout pf-page-layout">
+        <nav class="pf-nav" aria-label="Profile sections">
+          <p class="pf-group">ACCOUNT</p>
+          <button type="button" class="pf-nav-btn active" data-pf="preferences">Profile &amp; Preferences</button>
+          <button type="button" class="pf-nav-btn" data-pf="addresses">My Addresses</button>
+          <p class="pf-group">ONLINE ORDERING</p>
+          <button type="button" class="pf-nav-btn" data-pf="orders">Order History</button>
+          <button type="button" class="pf-nav-btn" data-pf="alerts">Phone &amp; Alerts</button>
+          <p class="pf-group">SUPPORT</p>
+          <button type="button" class="pf-nav-btn" data-pf="support">Help &amp; Support</button>
+        </nav>
+
+        <div class="pf-content pf-page-content">
+          <p id="pf-notice" class="pf-notice" role="status" hidden></p>
+          <p id="pf-error" class="pf-error" role="alert" hidden></p>
+
+          <section data-pf-panel="preferences">
+            <h2>Profile &amp; Preferences</h2>
+            <p class="muted fine">Changes apply immediately across web chat, Explore Menu, and connected AI agents (MCP). Changing your city clears your current cart.</p>
+            <form id="pf-form" class="pf-form-grid">
+              <label>City
+                <select name="city" required></select>
+              </label>
+              <label>Diet
+                <select name="diet">
+                  <option value="veg">Vegetarian</option>
+                  <option value="nonveg">Non-vegetarian</option>
+                  <option value="jain">Jain</option>
+                  <option value="eggetarian">Eggetarian</option>
+                </select>
+              </label>
+              <label>Default budget (₹)
+                <input name="budget" type="number" min="1" step="1" required>
+              </label>
+              <label>Allergens (comma-separated)
+                <input name="allergens" placeholder="e.g. peanut, dairy, gluten">
+              </label>
+              <label class="pf-span-2">Active delivery address
+                <input name="address" maxlength="250" required>
+              </label>
+              <details class="pf-span-2 pf-coords">
+                <summary>Delivery coordinates (optional)</summary>
+                <p class="muted fine">Leave both blank to reset to the selected city center.</p>
+                <div class="pf-form-grid">
+                  <label>Latitude <input name="lat" type="number" min="-90" max="90" step="any"></label>
+                  <label>Longitude <input name="lng" type="number" min="-180" max="180" step="any"></label>
+                </div>
+              </details>
+              <div class="account-actions pf-span-2">
+                <button id="pf-save" type="submit">Save preferences</button>
+              </div>
+            </form>
+          </section>
+
+          <section data-pf-panel="addresses" hidden>
+            <h2>My Addresses</h2>
+            <p class="muted fine">Save Home, Work, or a friend’s address with recipient name and phone number.</p>
+            <div id="saved-address-list"></div>
+            <form id="addr-form" class="pf-support-card pf-addr-form">
+              <strong>Add a new address</strong>
+              <div class="addr-add-grid">
+                <input id="addr-label" placeholder="Label (e.g. Home, Friend - Rahul)" maxlength="60" required>
+                <input id="addr-recipient" placeholder="Recipient name (optional)" maxlength="80">
+                <input id="addr-phone" placeholder="Phone (optional)" maxlength="20">
+                <input id="addr-text" placeholder="Full delivery address" maxlength="250" required>
+              </div>
+              <button id="addr-submit" type="submit">+ Save address</button>
+            </form>
+          </section>
+
+          <section data-pf-panel="orders" hidden>
+            <div class="order-card-head">
+              <h2>Order History</h2>
+              <button type="button" id="pf-refresh-orders" class="quiet">Refresh</button>
+            </div>
+            <div id="pf-orders-list"><p class="muted fine">Loading orders…</p></div>
+          </section>
+
+          <section data-pf-panel="alerts" hidden>
+            <h2>Phone &amp; Browser Alerts</h2>
+            <p class="muted fine">Receive real-time push notifications as your order moves from Placed to Delivered — even when Twiggy is closed.</p>
+            <div class="alerts-card">
+              <div class="order-card-head">
+                <strong>Push notifications</strong>
+                <span id="pf-alerts-badge" class="badge">Off</span>
+              </div>
+              <p id="pf-alerts-status" class="muted fine">Checking notification support…</p>
+              <div class="account-actions">
+                <button type="button" id="pf-alerts-enable">Enable alerts</button>
+                <button type="button" id="pf-alerts-test" class="quiet" hidden>Send test</button>
+                <button type="button" id="pf-alerts-disable" class="quiet" hidden>Turn off</button>
+              </div>
+            </div>
+          </section>
+
+          <section data-pf-panel="support" hidden>
+            <h2>Help &amp; Support</h2>
+            <div class="pf-support-card">
+              <strong>Ordering &amp; Cancellation</strong>
+              <p class="muted fine">Orders can be cancelled before they go out for delivery. Every placed order has a printable PDF invoice in Order History.</p>
+            </div>
+            <div class="pf-support-card">
+              <strong>Safety Guardrails</strong>
+              <p class="muted fine">Your diet and allergen exclusions are enforced on the server across web chat, Explore Menu, group orders, and MCP agents. Unlabelled allergens fail closed.</p>
+            </div>
+            <div class="pf-support-card">
+              <strong>Connect AI Clients (MCP)</strong>
+              <p class="muted fine">Use OAuth 2.1 or a personal token from <strong>Connect an AI agent</strong> on the main page to order from Claude Desktop or OpenCode.</p>
+            </div>
+            <div class="pf-support-card">
+              <strong>Demo Notice</strong>
+              <p class="muted fine">All orders on Twiggy Genie are simulated for demonstration — no real payment is charged.</p>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

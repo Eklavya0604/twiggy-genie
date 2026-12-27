@@ -170,3 +170,42 @@ test('clearing budget in Genie also clears persisted cart max_total and removes 
     await ctx.close();
   }
 });
+
+test('dedicated /profile page and PATCH /api/profile + /api/profile/addresses routes preserve saved addresses', async () => {
+  const ctx = await setup();
+  try {
+    const page = await fetch(`http://127.0.0.1:${ctx.server.address().port}/profile`);
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.match(html, /My Profile · Twiggy Genie/);
+
+    const added = await ctx.req('/profile/addresses', {
+      method: 'POST', token: ctx.token,
+      body: { label: 'Office', address: 'MG Road, Bengaluru', recipient: 'Aditya', phone: '9876543210' },
+    });
+    assert.equal(added.status, 201);
+    assert.equal(added.data.addresses.length, 1);
+
+    const patched = await ctx.req('/profile', {
+      method: 'PATCH', token: ctx.token,
+      body: { city: 'Delhi', budget: 750 },
+    });
+    assert.equal(patched.status, 200);
+    assert.equal(patched.data.city, 'Delhi');
+    assert.equal(patched.data.budget, 750);
+    assert.equal(patched.data.address.label, 'Delhi city center');
+    assert.equal(patched.data.saved_addresses.length, 1);
+
+    const list = await ctx.req('/profile/addresses', { token: ctx.token });
+    assert.equal(list.data.addresses[0].label, 'Office');
+
+    const removed = await ctx.req('/profile/addresses/0', { method: 'DELETE', token: ctx.token });
+    assert.equal(removed.status, 200);
+    assert.equal(removed.data.addresses.length, 0);
+
+    const missing = await ctx.req('/profile/addresses/0', { method: 'DELETE', token: ctx.token });
+    assert.equal(missing.status, 404);
+  } finally {
+    await ctx.close();
+  }
+});

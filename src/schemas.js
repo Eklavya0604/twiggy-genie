@@ -32,6 +32,14 @@ export const profile = evalProfile.extend({
   address,
   saved_addresses: z.array(savedAddress).max(20).optional(),
 });
+export const profilePatch = z.strictObject({
+  diet: diet.optional(),
+  allergens: allergens.optional(),
+  city: z.enum(cities).optional(),
+  budget: budget.optional(),
+  address: address.optional(),
+  saved_addresses: z.array(savedAddress).max(20).optional(),
+});
 export const credentials = z.strictObject({
   email: z.email().max(254).transform(value => value.toLowerCase()),
   password: z.string().min(8).max(128),

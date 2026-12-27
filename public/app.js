@@ -6,7 +6,6 @@ const money = amount => formatMoney.format(amount);
 const messages = byId('messages');
 const composer = byId('chat-form');
 const authForm = byId('auth-form');
-const profileForm = byId('profile-form');
 sessionStorage.removeItem('twiggy-token');
 let profile;
 let currentCart = { items: [], total: 0, version: 1 };
@@ -121,8 +120,6 @@ function showAccount(nextProfile) {
   byId('workspace').hidden = !profile;
   byId('account-actions').hidden = !profile;
   byId('delivery-city').textContent = profile ? `DELIVERING IN ${profile.city.toUpperCase()}` : '';
-  const avatar = document.querySelector('.pf-avatar');
-  if (avatar && profile?.city) avatar.textContent = profile.city[0].toUpperCase();
 }
 
 function clearPreview() {
@@ -939,25 +936,6 @@ byId('logout').addEventListener('click', async () => {
   sessionStorage.removeItem('twiggy-chat');
   location.reload();
 });
-byId('profile-button').addEventListener('click', () => {
-  const { city, diet, budget, allergens, address } = profile;
-  const values = { city, diet, budget, allergens: allergens.join(', '), address: address.label, lat: address.lat, lng: address.lng };
-  for (const [key, value] of Object.entries(values)) profileForm.elements[key].value = value;
-  byId('profile-error').textContent = '';
-  byId('profile-dialog').showModal();
-});
-byId('profile-close').addEventListener('click', () => byId('profile-dialog').close());
-profileForm.addEventListener('submit', async event => {
-  event.preventDefault();
-  try {
-    showAccount(await json('/profile', { method: 'PUT', body: readPreferences(profileForm) }));
-    renderCart(await json('/cart'));
-    clearPreview();
-    byId('profile-dialog').close();
-  } catch (error) {
-    byId('profile-error').textContent = error.message;
-  }
-});
 composer.addEventListener('submit', event => {
   event.preventDefault();
   send(byId('message').value);
@@ -1251,121 +1229,7 @@ byId('genie-fab')?.addEventListener('click', () => {
   }
 });
 byId('account-edit-profile')?.addEventListener('click', () => {
-  renderSavedAddresses();
-  byId('profile-button').click();
-});
-byId('profile-button')?.addEventListener('click', () => {
-  renderSavedAddresses();
-  if (profile && byId('pf-subtitle')) {
-    byId('pf-subtitle').textContent = `${profile.city} · ${profile.diet} · Default budget ₹${profile.budget}`;
-  }
-});
-
-for (const navBtn of document.querySelectorAll('.pf-nav-btn')) {
-  navBtn.addEventListener('click', async () => {
-    const section = navBtn.dataset.pf;
-    for (const btn of document.querySelectorAll('.pf-nav-btn')) {
-      btn.classList.toggle('active', btn === navBtn);
-    }
-    for (const panel of document.querySelectorAll('[data-pf-panel]')) {
-      panel.hidden = panel.dataset.pfPanel !== section;
-    }
-    if (section === 'addresses') renderSavedAddresses();
-    if (section === 'orders') {
-      const box = byId('pf-orders-list');
-      if (!box) return;
-      try {
-        const { orders } = await json('/orders');
-        box.replaceChildren();
-        if (!orders?.length) {
-          box.append(element('p', 'No orders yet.', 'muted fine'));
-          return;
-        }
-        for (const order of orders) {
-          const card = element('div', '', 'order-card');
-          const head = element('div', '', 'order-card-head');
-          head.append(element('strong', `₹${order.total}`));
-          head.append(element('span', order.status.replaceAll('_', ' '), 'badge'));
-          card.append(head);
-          card.append(element('p', order.items.map(i => `${i.quantity}× ${i.name}`).join(', ')));
-          const inv = element('a', 'View invoice', 'quiet invoice-link');
-          inv.href = `/api/orders/${order.id}/invoice`;
-          inv.target = '_blank';
-          inv.rel = 'noopener';
-          card.append(inv);
-          box.append(card);
-        }
-      } catch (error) {
-        box.replaceChildren(element('p', error.message, 'muted fine'));
-      }
-    }
-  });
-}
-
-function renderSavedAddresses() {
-  const list = byId('saved-address-list');
-  if (!list) return;
-  list.replaceChildren();
-  const saved = profile?.saved_addresses ?? [];
-  if (!saved.length) {
-    list.append(element('p', 'No saved addresses yet. Add Home, Work, or a friend’s address below.', 'muted fine'));
-    return;
-  }
-  saved.forEach((item, index) => {
-    const card = element('div', '', 'addr-card');
-    const info = element('div');
-    info.append(element('strong', item.label));
-    const details = [item.recipient, item.phone, item.address].filter(Boolean).join(' · ');
-    info.append(element('small', details));
-    const actions = element('div', '', 'account-actions');
-    const useBtn = element('button', 'Use', 'quiet');
-    useBtn.type = 'button';
-    useBtn.onclick = () => {
-      const form = byId('profile-form');
-      if (form?.elements?.address) form.elements.address.value = item.address;
-    };
-    const delBtn = element('button', 'Remove', 'quiet');
-    delBtn.type = 'button';
-    delBtn.onclick = async () => {
-      const next = saved.filter((_, i) => i !== index);
-      try {
-        profile = await json('/profile', { method: 'PUT', body: profilePayload({ saved_addresses: next }) });
-        renderSavedAddresses();
-      } catch (error) {
-        byId('profile-error').textContent = error.message;
-      }
-    };
-    actions.append(useBtn, delBtn);
-    card.append(info, actions);
-    list.append(card);
-  });
-}
-
-byId('add-address-btn')?.addEventListener('click', async () => {
-  const label = byId('addr-label').value.trim();
-  const addressText = byId('addr-text').value.trim();
-  if (!label || !addressText) {
-    byId('profile-error').textContent = 'Enter both an address label and full address.';
-    return;
-  }
-  byId('profile-error').textContent = '';
-  const entry = {
-    label,
-    address: addressText,
-    ...(byId('addr-recipient').value.trim() && { recipient: byId('addr-recipient').value.trim() }),
-    ...(byId('addr-phone').value.trim() && { phone: byId('addr-phone').value.trim() }),
-  };
-  const next = [...(profile?.saved_addresses ?? []), entry];
-  try {
-    profile = await json('/profile', { method: 'PUT', body: profilePayload({ saved_addresses: next }) });
-    byId('addr-label').value = '';
-    byId('addr-recipient').value = '';
-    byId('addr-phone').value = '';
-    byId('addr-text').value = '';
-    renderSavedAddresses();
-  } catch (error) {
-    byId('profile-error').textContent = error.message;
-  }
+  location.href = '/profile';
 });
 byId('account-connect-agent')?.addEventListener('click', () => byId('connect-agent').click());
 
@@ -1373,7 +1237,6 @@ try {
   const config = await json('/cities');
   cities = config.cities;
   setupPreferences('signup-profile');
-  setupPreferences('edit-profile');
   for (const field of byId('signup-profile').querySelectorAll('input, select')) field.disabled = true;
   byId('demo').hidden = !config.demo_enabled;
   json('/auth/google/status').then(({ enabled }) => {

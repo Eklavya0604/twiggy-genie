@@ -49,6 +49,9 @@ export function createApp(store, {
   });
   app.use(express.json({ limit: '32kb', inflate: false }));
   app.use(express.static(fileURLToPath(new URL('../public/', import.meta.url))));
+  app.get('/profile', (_req, res) => {
+    res.sendFile(fileURLToPath(new URL('../public/profile.html', import.meta.url)));
+  });
 
   const authLimit = rateLimit({ windowMs: 60_000, limit: 12, standardHeaders: 'draft-8', legacyHeaders: false });
   const perAccount = limit => rateLimit({
@@ -129,6 +132,58 @@ export function createApp(store, {
   });
   app.get('/api/profile', (req, res) => res.json(req.user));
   app.put('/api/profile', (req, res) => res.json(store.updateProfile(req.user, schemas.profile.parse(req.body))));
+  function baseProfile(user) {
+    return {
+      city: user.city,
+      diet: user.diet,
+      allergens: user.allergens,
+      budget: user.budget,
+      address: user.address,
+      ...(user.saved_addresses && { saved_addresses: user.saved_addresses }),
+    };
+  }
+  app.patch('/api/profile', (req, res) => {
+    const patch = schemas.profilePatch.parse(req.body);
+    const current = baseProfile(req.user);
+    const nextCity = patch.city ?? current.city;
+    let nextAddress = patch.address ?? current.address;
+    if (patch.city && patch.city !== current.city && !patch.address) {
+      const [lat, lng] = cityCenters[nextCity];
+      nextAddress = { label: `${nextCity} city center`, lat, lng };
+    }
+    const merged = schemas.profile.parse({
+      ...current,
+      ...patch,
+      city: nextCity,
+      address: nextAddress,
+    });
+    res.json(store.updateProfile(req.user, merged));
+  });
+  app.get('/api/profile/addresses', (req, res) => {
+    res.json({ addresses: req.user.saved_addresses ?? [] });
+  });
+  app.post('/api/profile/addresses', (req, res) => {
+    const entry = schemas.savedAddress.parse(req.body);
+    const existing = req.user.saved_addresses ?? [];
+    if (existing.length >= 20) {
+      throw new CommerceError(409, 'ADDRESS_LIMIT', 'You can save up to 20 addresses.');
+    }
+    const next = [...existing, entry];
+    const updated = store.updateProfile(req.user, { ...baseProfile(req.user), saved_addresses: next });
+    res.status(201).json({ addresses: updated.saved_addresses ?? [], profile: updated });
+  });
+  app.delete('/api/profile/addresses/:index', (req, res) => {
+    const raw = req.params.index;
+    if (!/^\d+$/.test(raw)) throw new CommerceError(400, 'INVALID_INPUT', 'Address index must be a non-negative integer.');
+    const index = Number(raw);
+    const existing = req.user.saved_addresses ?? [];
+    if (index < 0 || index >= existing.length) {
+      throw new CommerceError(404, 'ADDRESS_NOT_FOUND', 'Saved address not found.');
+    }
+    const next = existing.filter((_, i) => i !== index);
+    const updated = store.updateProfile(req.user, { ...baseProfile(req.user), saved_addresses: next });
+    res.json({ addresses: updated.saved_addresses ?? [], profile: updated });
+  });
   app.post('/api/genie/chat', perAccount(30), genieHandler(store, model, now));
   app.get('/api/genie/conversations', (req, res) => res.json(store.conversations(req.user)));
   app.post('/api/genie/conversations', (req, res) => res.status(201).json(store.newConversation(req.user)));
