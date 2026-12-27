@@ -18,6 +18,7 @@
     "express": "^5.2.1",
     "express-rate-limit": "^8.2.1",
     "pg": "^8.23.1",
+    "web-push": "^4.0.0",
     "zod": "^4.3.6"
   }
 }

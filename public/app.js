@@ -522,27 +522,205 @@ function showPreview(data) {
   renderCart(data);
 }
 
+let pushSubscribed = false;
+let swRegistration = null;
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replaceAll('-', '+').replaceAll('_', '/');
+  const raw = atob(base64);
+  return Uint8Array.from(raw, ch => ch.charCodeAt(0));
+}
+
+function isIosNonStandalone() {
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const standalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+  return ios && !standalone;
+}
+
+async function getSwRegistration() {
+  if (!('serviceWorker' in navigator)) return null;
+  if (swRegistration) return swRegistration;
+  try {
+    swRegistration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    return swRegistration;
+  } catch {
+    return null;
+  }
+}
+
+async function refreshAlertsUI() {
+  const card = byId('alerts-card');
+  if (!card) return;
+  const badge = byId('alerts-badge');
+  const statusEl = byId('alerts-status');
+  const enableBtn = byId('alerts-enable');
+  const testBtn = byId('alerts-test');
+  const disableBtn = byId('alerts-disable');
+  const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  if (!supported) {
+    badge.textContent = 'Unavailable';
+    badge.className = 'badge';
+    statusEl.textContent = isIosNonStandalone()
+      ? 'On iPhone, tap Share → Add to Home Screen first to enable lock-screen order alerts.'
+      : 'Your browser does not support background push alerts. Live updates still work while this tab is open.';
+    enableBtn.hidden = true;
+    testBtn.hidden = true;
+    disableBtn.hidden = true;
+    return;
+  }
+  if (Notification.permission === 'denied') {
+    pushSubscribed = false;
+    badge.textContent = 'Blocked';
+    badge.className = 'badge cancelled';
+    statusEl.textContent = 'Notifications are blocked in your browser site settings. Allow them to receive mobile alerts.';
+    enableBtn.hidden = true;
+    testBtn.hidden = true;
+    disableBtn.hidden = true;
+    return;
+  }
+  try {
+    const reg = await getSwRegistration();
+    const sub = await reg?.pushManager.getSubscription();
+    const server = await json('/notifications/config');
+    pushSubscribed = Boolean(sub && server.subscribed);
+    if (pushSubscribed) {
+      badge.textContent = server.deviceCount > 1 ? `On · ${server.deviceCount} devices` : 'On';
+      badge.className = 'badge delivered';
+      statusEl.textContent = 'Order updates will push to this device automatically — even when you lock your phone or close the tab.';
+      enableBtn.hidden = true;
+      testBtn.hidden = false;
+      disableBtn.hidden = false;
+    } else {
+      badge.textContent = 'Off';
+      badge.className = 'badge';
+      statusEl.textContent = isIosNonStandalone()
+        ? 'On iPhone, tap Share → Add to Home Screen first to enable lock-screen order alerts.'
+        : 'Get push notifications when your order moves from Placed to Delivered — even with the app closed.';
+      enableBtn.hidden = false;
+      testBtn.hidden = true;
+      disableBtn.hidden = true;
+    }
+  } catch (error) {
+    statusEl.textContent = error.message || 'Could not check notification status.';
+  }
+}
+
+async function enableAlerts() {
+  const statusEl = byId('alerts-status');
+  const enableBtn = byId('alerts-enable');
+  if (enableBtn) enableBtn.disabled = true;
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') {
+      await refreshAlertsUI();
+      return false;
+    }
+    const config = await json('/notifications/config');
+    if (!config.enabled || !config.publicKey) throw new Error('Push alerts are unavailable on this server.');
+    const reg = await getSwRegistration();
+    if (!reg) throw new Error('Could not register the notification service worker.');
+    const ready = await navigator.serviceWorker.ready;
+    const subscription = await ready.pushManager.getSubscription()
+      ?? await ready.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(config.publicKey),
+      });
+    await json('/notifications/subscribe', { method: 'POST', body: subscription.toJSON() });
+    pushSubscribed = true;
+    await refreshAlertsUI();
+    return true;
+  } catch (error) {
+    if (statusEl) statusEl.textContent = error.message || 'Could not enable alerts.';
+    return false;
+  } finally {
+    if (enableBtn) enableBtn.disabled = false;
+  }
+}
+
+async function disableAlerts() {
+  try {
+    const reg = await getSwRegistration();
+    const sub = await reg?.pushManager.getSubscription();
+    const endpoint = sub?.endpoint;
+    if (sub) await sub.unsubscribe().catch(() => {});
+    await json('/notifications/subscribe', { method: 'DELETE', body: endpoint ? { endpoint } : {} });
+    pushSubscribed = false;
+  } catch (error) {
+    const statusEl = byId('alerts-status');
+    if (statusEl) statusEl.textContent = error.message || 'Could not turn off alerts.';
+  }
+  await refreshAlertsUI();
+}
+
+async function sendTestAlert() {
+  const statusEl = byId('alerts-status');
+  const testBtn = byId('alerts-test');
+  if (testBtn) testBtn.disabled = true;
+  try {
+    const { sent } = await json('/notifications/test', { method: 'POST' });
+    if (statusEl) statusEl.textContent = sent
+      ? `Test notification sent to ${sent} device(s).`
+      : 'No active subscription found. Tap Enable alerts to reconnect this device.';
+  } catch (error) {
+    if (statusEl) statusEl.textContent = error.message || 'Could not send test alert.';
+  } finally {
+    if (testBtn) testBtn.disabled = false;
+  }
+}
+
+function notifyIfHidden(orderId, stageText) {
+  if (!document.hidden || pushSubscribed || !('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    new Notification('Twiggy Genie order update', {
+      body: `Order #${orderId.slice(0, 8)}: ${stageText}`,
+      tag: `twiggy-order-${orderId}`,
+      icon: '/images/logo.svg',
+    });
+  } catch { /* Mobile browsers without SW Notification constructor fall back to Web Push. */ }
+}
+
 function showOrder(order) {
   const card = element('section', undefined, 'preview');
   card.append(element('strong', 'Order placed'), element('p', `${money(order.total)} · ${order.eta_minutes} min ETA`),
     element('p', `Order ID: ${order.id}`));
+  let timeline = buildOrderTimeline(order.status ?? 'PLACED');
+  card.append(timeline);
   const track = element('button', 'Track order', 'quiet');
   track.type = 'button';
   track.addEventListener('click', () => send(`Track order ${order.id}`));
   const cancel = element('button', 'Cancel order', 'quiet');
   cancel.type = 'button';
   cancel.addEventListener('click', () => send(`Cancel order ${order.id}`));
+  const notifyBtn = element('button', 'Alert my phone', 'quiet');
+  notifyBtn.type = 'button';
+  notifyBtn.hidden = pushSubscribed || !('PushManager' in window && 'serviceWorker' in navigator);
+  notifyBtn.addEventListener('click', async () => {
+    notifyBtn.disabled = true;
+    const ok = await enableAlerts();
+    notifyBtn.hidden = ok;
+    notifyBtn.disabled = false;
+  });
   const actions = element('div', undefined, 'account-actions');
-  actions.append(track, cancel);
+  actions.append(track, cancel, notifyBtn);
   card.append(actions);
   append(card);
   const status = element('p', 'Connecting to live tracking…', 'fine');
   status.setAttribute('role', 'status');
   card.append(status);
-  watchOrder(order.id, status);
+  watchOrder(order.id, status, nextStatus => {
+    if (nextStatus === 'CANCELLED') {
+      timeline.remove();
+      return;
+    }
+    const updated = buildOrderTimeline(nextStatus);
+    timeline.replaceWith(updated);
+    timeline = updated;
+    notifyIfHidden(order.id, nextStatus.toLowerCase().replaceAll('_', ' '));
+  });
 }
 
-async function watchOrder(id, label) {
+async function watchOrder(id, label, onStatus) {
   const controller = new AbortController();
   tracking.add(controller);
   let terminal = false;
@@ -554,8 +732,10 @@ async function watchOrder(id, label) {
       const frames = (buffer + chunk).split('\n\n');
       buffer = frames.pop();
       for (const frame of frames) {
+        if (!frame.startsWith('data: ')) continue;
         const { status } = JSON.parse(frame.slice(6));
         label.textContent = `Live status: ${status.toLowerCase().replaceAll('_', ' ')}`;
+        onStatus?.(status);
         terminal = ['CANCELLED', 'DELIVERED'].includes(status);
       }
     }
@@ -1046,12 +1226,21 @@ for (const tab of document.querySelectorAll('.side-tab')) {
     if (target === 'explore') loadExplore(byId('explore-search')?.value ?? '');
     if (target === 'orders') {
       loadOrdersPanel();
+      refreshAlertsUI();
       ordersTimer = setInterval(loadOrdersPanel, 5000);
     }
     if (target === 'account') renderAccountPanel();
   });
 }
 byId('refresh-orders')?.addEventListener('click', loadOrdersPanel);
+byId('alerts-enable')?.addEventListener('click', enableAlerts);
+byId('alerts-test')?.addEventListener('click', sendTestAlert);
+byId('alerts-disable')?.addEventListener('click', disableAlerts);
+navigator.serviceWorker?.addEventListener('message', event => {
+  if (event.data?.type === 'OPEN_ORDER') {
+    document.querySelector('[data-tab="orders"]')?.click();
+  }
+});
 byId('genie-fab')?.addEventListener('click', () => {
   const input = byId('message');
   if (input && !byId('workspace').hidden) {
@@ -1193,8 +1382,10 @@ try {
   }).catch(() => {});
   await connect();
   if (profile) {
-    document.querySelector(`[data-tab="${groupKey ? 'cart' : 'explore'}"]`)?.click();
+    const initialTab = groupKey ? 'cart' : location.hash === '#orders' ? 'orders' : 'explore';
+    document.querySelector(`[data-tab="${initialTab}"]`)?.click();
     detectNearestCity();
+    getSwRegistration().then(() => refreshAlertsUI());
   }
   if (profile && !messages.children.length) {
     function runPreferenceChatWizard() {

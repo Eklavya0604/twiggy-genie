@@ -70,3 +70,20 @@ export const place = z.strictObject({
   confirmation_id: z.uuid(),
   idempotency_key: z.string().trim().min(1).max(128).optional(),
 });
+export const pushSubscription = z.strictObject({
+  endpoint: z.string().url().max(2048).refine(value => {
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === 'https:' && !parsed.username && !parsed.password;
+    } catch {
+      return false;
+    }
+  }, 'Push endpoint must be a valid HTTPS URL.'),
+  keys: z.strictObject({
+    p256dh: z.string().trim().min(16).max(256),
+    auth: z.string().trim().min(8).max(128),
+  }),
+});
+export const pushUnsubscribe = z.strictObject({
+  endpoint: z.string().url().max(2048).optional(),
+});

@@ -1,0 +1,13 @@
+{
+  "name": "Twiggy Genie",
+  "short_name": "Twiggy",
+  "description": "AI food ordering with live order alerts",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4faf6",
+  "theme_color": "#047857",
+  "icons": [
+    { "src": "/images/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/images/favicon.ico", "sizes": "48x48", "type": "image/x-icon" }
+  ]
+}

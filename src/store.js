@@ -65,6 +65,19 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       code TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), client_id TEXT NOT NULL,
       client_name TEXT NOT NULL, redirect_uri TEXT NOT NULL, code_challenge TEXT NOT NULL, expires_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY, value TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
+      user_agent TEXT, created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS push_subs_by_user ON push_subscriptions(user_id);
+    CREATE TABLE IF NOT EXISTS order_notification_state (
+      order_id TEXT PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
+      last_notified_status TEXT NOT NULL, updated_at INTEGER NOT NULL
+    );
   `);
 
   const hasColumn = (table, column) => db.prepare(`PRAGMA table_info(${table})`).all().some(col => col.name === column);
@@ -565,6 +578,56 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
           expiresAt: row.expires_at,
         };
       });
+    },
+    getSetting(key) {
+      return get('SELECT value FROM app_settings WHERE key = ?', key)?.value ?? null;
+    },
+    setSetting(key, value) {
+      run('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
+    },
+    savePushSubscription(user, sub, userAgent = '') {
+      const id = randomUUID();
+      run(`INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, user_agent, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh,
+          auth = excluded.auth, user_agent = excluded.user_agent, created_at = excluded.created_at`,
+      id, user.id, sub.endpoint, sub.keys.p256dh, sub.keys.auth, String(userAgent).slice(0, 200), now());
+      return get('SELECT COUNT(*) AS count FROM push_subscriptions WHERE user_id = ?', user.id).count;
+    },
+    removePushSubscription(user, endpoint) {
+      if (endpoint) run('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?', user.id, endpoint);
+      else run('DELETE FROM push_subscriptions WHERE user_id = ?', user.id);
+      return get('SELECT COUNT(*) AS count FROM push_subscriptions WHERE user_id = ?', user.id).count;
+    },
+    removePushSubscriptionByEndpoint(endpoint) {
+      run('DELETE FROM push_subscriptions WHERE endpoint = ?', endpoint);
+    },
+    pushSubscriptionCount(userId) {
+      return get('SELECT COUNT(*) AS count FROM push_subscriptions WHERE user_id = ?', userId).count;
+    },
+    pushSubscriptionsForUser(userId) {
+      return all('SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?', userId);
+    },
+    lastNotifiedStatus(orderId) {
+      return get('SELECT last_notified_status FROM order_notification_state WHERE order_id = ?', orderId)?.last_notified_status ?? null;
+    },
+    markOrderNotified(orderId, status) {
+      run(`INSERT INTO order_notification_state (order_id, last_notified_status, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(order_id) DO UPDATE SET last_notified_status = excluded.last_notified_status, updated_at = excluded.updated_at`,
+      orderId, status, now());
+    },
+    activeOrdersForNotification() {
+      const time = now();
+      return all(`SELECT o.*, s.last_notified_status
+        FROM orders o
+        INNER JOIN (SELECT DISTINCT user_id FROM push_subscriptions) p ON p.user_id = o.user_id
+        LEFT JOIN order_notification_state s ON s.order_id = o.id
+        WHERE s.last_notified_status IS NULL
+           OR s.last_notified_status NOT IN ('DELIVERED', 'CANCELLED')`).map(row => ({
+        userId: row.user_id,
+        lastNotifiedStatus: row.last_notified_status,
+        order: orderView(row, time),
+      }));
     },
   };
 }

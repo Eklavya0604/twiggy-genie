@@ -6,6 +6,11 @@
   <title>Twiggy Genie · Food, your way</title>
   <link rel="icon" href="/images/favicon.ico" sizes="any">
   <link rel="icon" href="/images/logo.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/images/logo.svg">
+  <meta name="theme-color" content="#047857">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&display=swap" rel="stylesheet">
@@ -138,6 +143,18 @@
             </div>
             <button type="button" id="refresh-orders" class="quiet">Refresh</button>
           </div>
+          <section id="alerts-card" class="alerts-card" aria-label="Order notifications">
+            <div class="order-card-head">
+              <strong>Phone &amp; browser alerts</strong>
+              <span id="alerts-badge" class="badge">Off</span>
+            </div>
+            <p id="alerts-status" class="muted fine">Get push notifications when your order moves from Placed to Delivered — even with the app closed.</p>
+            <div class="account-actions">
+              <button type="button" id="alerts-enable">Enable alerts</button>
+              <button type="button" id="alerts-test" class="quiet" hidden>Send test</button>
+              <button type="button" id="alerts-disable" class="quiet" hidden>Turn off</button>
+            </div>
+          </section>
           <div id="orders-list" aria-live="polite"><p class="muted fine">No orders yet.</p></div>
         </div>
         <div id="tab-account" hidden>

@@ -10,11 +10,13 @@ import { mcpHandler } from './mcp.js';
 import { mountGoogleAuth } from './google-auth.js';
 import { mountOAuth } from './oauth.js';
 import { genieHandler } from './genie.js';
+import { createNotificationEngine } from './notifications.js';
 import { createOllamaModel } from './ollama.js';
 
 export function createApp(store, {
   now = Date.now, enableEval = false, trustProxy = false, mcpAllowedOrigins = [],
   model = createOllamaModel({ endpoint: 'http://127.0.0.1:11434', model: 'qwen2.5-coder:3b' }),
+  notifications = createNotificationEngine(store),
 } = {}) {
   const app = express();
   app.disable('x-powered-by');
@@ -168,7 +170,25 @@ export function createApp(store, {
   app.post('/api/orders', (req, res) => {
     const { confirmation_id, idempotency_key } = schemas.place.parse(req.body);
     const result = store.placeOrder(req.user, confirmation_id, idempotency_key ?? req.get('Idempotency-Key') ?? null);
+    if (result.status === 'PLACED') void notifications.notifyOrderStatus(req.user.id, result.order).catch(() => {});
     res.status(result.status === 'PLACED' ? 201 : 200).json(result);
+  });
+  app.get('/api/notifications/config', (req, res) => {
+    const deviceCount = store.pushSubscriptionCount(req.user.id);
+    res.json({ enabled: notifications.enabled, publicKey: notifications.publicKey, subscribed: deviceCount > 0, deviceCount });
+  });
+  app.post('/api/notifications/subscribe', (req, res) => {
+    const subscription = schemas.pushSubscription.parse(req.body);
+    const deviceCount = store.savePushSubscription(req.user, subscription, req.get('user-agent') ?? '');
+    res.status(201).json({ subscribed: true, deviceCount });
+  });
+  app.delete('/api/notifications/subscribe', (req, res) => {
+    const { endpoint } = schemas.pushUnsubscribe.parse(req.body ?? {});
+    const deviceCount = store.removePushSubscription(req.user, endpoint);
+    res.json({ subscribed: deviceCount > 0, deviceCount });
+  });
+  app.post('/api/notifications/test', perAccount(6), async (req, res) => {
+    res.json(await notifications.sendTest(req.user));
   });
   app.get('/api/orders/:id', (req, res) => res.json(store.trackOrder(req.user, schemas.orderId.parse(req.params.id))));
   app.get('/api/orders/:id/invoice', (req, res) => {
@@ -225,7 +245,9 @@ export function createApp(store, {
     }
   });
   app.post('/api/orders/:id/cancel', (req, res) => {
-    res.json(store.cancelOrder(req.user, schemas.orderId.parse(req.params.id)));
+    const order = store.cancelOrder(req.user, schemas.orderId.parse(req.params.id));
+    void notifications.notifyOrderStatus(req.user.id, order).catch(() => {});
+    res.json(order);
   });
 
   app.use((_req, _res, next) => next(new CommerceError(404, 'NOT_FOUND', 'Route not found.')));

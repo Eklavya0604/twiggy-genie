@@ -233,6 +233,15 @@ details label { margin: .5rem 0; }
 .side-tab:hover:not(:disabled) { background: #dff0e4; }
 .side-tab[aria-selected="true"] { background: #fff; color: var(--accent); border-color: var(--border); box-shadow: 0 1px 3px #14532d14; }
 .order-card { border: 1px solid var(--border); border-radius: .8rem; padding: .75rem; margin-bottom: .65rem; background: #fafdfb; }
+.alerts-card {
+  border: 1px solid #bbf7d0; border-radius: .85rem; padding: .75rem .85rem; margin-bottom: .8rem;
+  background: linear-gradient(135deg, #f0fdf4, #ffffff);
+}
+.alerts-card p { margin: .25rem 0 .55rem; }
+.alerts-card button { min-height: 40px; padding: .45rem .8rem; font-size: .82rem; }
+@media (max-width: 768px) {
+  .alerts-card button { min-height: 44px; }
+}
 .order-card-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .35rem; }
 .order-card p { margin: .25rem 0; font-size: .84rem; }
 .badge {
