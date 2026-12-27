@@ -5,7 +5,7 @@ import { ZodError } from 'zod';
 import * as schemas from './schemas.js';
 import { cityCenters, getMenu, searchRestaurants } from './catalogue.js';
 import { CommerceError } from './errors.js';
-import { browserToken, cookieOptions, createCredential, createSession, hashPassword, hashToken, requireBearer, verifyPassword } from './auth.js';
+import { browserToken, cookieOptions, createCredential, createSession, hashPassword, hashToken, requireBearer, sessionCookieToken, verifyPassword } from './auth.js';
 import { mcpHandler } from './mcp.js';
 import { mountGoogleAuth } from './google-auth.js';
 import { mountOAuth } from './oauth.js';
@@ -110,6 +110,52 @@ export function createApp(store, {
   } else {
     app.post('/api/eval/token', (_req, _res, next) => next(new CommerceError(404, 'NOT_FOUND', 'Route not found.')));
   }
+
+  // Allow plain top-level browser tab navigation (<a target="_blank">) to load read-only HTML invoices using the SameSite=Strict cookie.
+  app.get('/api/orders/:id/invoice', (req, res, next) => {
+    const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('authorization') ?? '')?.[1]
+      ?? (!req.get('authorization') && sessionCookieToken(req));
+    const hash = token && hashToken(token);
+    const user = hash && store.authenticate(hash);
+    if (!user) {
+      res.set('WWW-Authenticate', 'Bearer');
+      return res.status(401).json({ code: 'UNAUTHORIZED', message: 'A valid bearer token is required.' });
+    }
+    req.user = user;
+    req.sessionHash = hash;
+    return next();
+  }, (req, res) => {
+    const order = store.trackOrder(req.user, schemas.orderId.parse(req.params.id));
+    const esc = text => String(text).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    const rows = order.items.map(item => `<tr><td>${esc(item.name)}</td><td>${item.quantity}</td><td>₹${item.price}</td><td>₹${item.subtotal}</td></tr>`).join('');
+    res.set('Cache-Control', 'no-store').type('html').send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Invoice · ${esc(order.id.slice(0, 8))} · Twiggy Genie</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="panel invoice">
+    <div class="order-card-head">
+      <div>
+        <p class="eyebrow">TWIGGY GENIE · INVOICE</p>
+        <h1>Order Receipt</h1>
+      </div>
+      <span class="badge${order.status === 'CANCELLED' ? ' cancelled' : order.status === 'DELIVERED' ? ' delivered' : ''}">${esc(order.status.replaceAll('_', ' '))}</span>
+    </div>
+    <p class="muted fine">Order ID: ${esc(order.id)}<br>Placed: ${esc(new Date(order.placed_at).toLocaleString())}<br>Deliver to: ${esc(order.address.label)} (${order.eta_minutes} min ETA)</p>
+    <table class="invoice-table">
+      <thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Subtotal</th></tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr><td colspan="3"><strong>Total (INR)</strong></td><td><strong>₹${order.total}</strong></td></tr></tfoot>
+    </table>
+    <p class="muted fine">Use your browser’s Print button (Ctrl+P) to save as PDF. Simulated demo order — no real payment charged.</p>
+  </main>
+</body>
+</html>`);
+  });
 
   app.use('/api', authenticate);
   app.use('/api', perAccount(240));
@@ -246,38 +292,6 @@ export function createApp(store, {
     res.json(await notifications.sendTest(req.user));
   });
   app.get('/api/orders/:id', (req, res) => res.json(store.trackOrder(req.user, schemas.orderId.parse(req.params.id))));
-  app.get('/api/orders/:id/invoice', (req, res) => {
-    const order = store.trackOrder(req.user, schemas.orderId.parse(req.params.id));
-    const esc = text => String(text).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-    const rows = order.items.map(item => `<tr><td>${esc(item.name)}</td><td>${item.quantity}</td><td>₹${item.price}</td><td>₹${item.subtotal}</td></tr>`).join('');
-    res.set('Cache-Control', 'no-store').type('html').send(`<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Invoice · ${esc(order.id.slice(0, 8))} · Twiggy Genie</title>
-  <link rel="stylesheet" href="/styles.css">
-</head>
-<body>
-  <main class="panel invoice">
-    <div class="order-card-head">
-      <div>
-        <p class="eyebrow">TWIGGY GENIE · INVOICE</p>
-        <h1>Order Receipt</h1>
-      </div>
-      <span class="badge${order.status === 'CANCELLED' ? ' cancelled' : order.status === 'DELIVERED' ? ' delivered' : ''}">${esc(order.status.replaceAll('_', ' '))}</span>
-    </div>
-    <p class="muted fine">Order ID: ${esc(order.id)}<br>Placed: ${esc(new Date(order.placed_at).toLocaleString())}<br>Deliver to: ${esc(order.address.label)} (${order.eta_minutes} min ETA)</p>
-    <table class="invoice-table">
-      <thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Subtotal</th></tr></thead>
-      <tbody>${rows}</tbody>
-      <tfoot><tr><td colspan="3"><strong>Total (INR)</strong></td><td><strong>₹${order.total}</strong></td></tr></tfoot>
-    </table>
-    <p class="muted fine">Use your browser’s Print button (Ctrl+P) to save as PDF. Simulated demo order — no real payment charged.</p>
-  </main>
-</body>
-</html>`);
-  });
   app.get('/api/orders/:id/events', (req, res) => {
     const id = schemas.orderId.parse(req.params.id);
     const first = store.trackOrder(req.user, id);

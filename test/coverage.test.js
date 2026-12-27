@@ -220,6 +220,17 @@ test('invoice escapes untrusted HTML and is restricted to order owner', async t 
   assert.ok(!inv.data.includes('<script>alert(1)</script>'));
   assert.ok(inv.data.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
   assert.equal((await srv.api(`/orders/${orderId}/invoice`, { token: other })).status, 404);
+
+  // Plain <a target="_blank"> navigation sends the cookie without X-Twiggy-Client header.
+  const tabNav = await fetch(`${srv.base}/api/orders/${orderId}/invoice`, {
+    headers: { Cookie: `twiggy_session=${owner}`, 'Sec-Fetch-Site': 'same-origin' },
+  });
+  assert.equal(tabNav.status, 200);
+  assert.match(await tabNav.text(), /Order Receipt/);
+  const crossSite = await fetch(`${srv.base}/api/orders/${orderId}/invoice`, {
+    headers: { Cookie: `twiggy_session=${owner}`, 'Sec-Fetch-Site': 'cross-site' },
+  });
+  assert.equal(crossSite.status, 403);
 });
 
 test('Google OAuth callback bypasses cross-origin guard while rejecting bad CSRF state', async t => {

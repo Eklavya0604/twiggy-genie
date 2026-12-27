@@ -23,9 +23,13 @@ export function cookieOptions(req) {
   return { httpOnly: true, secure: req.secure || process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/api' };
 }
 
+export function sessionCookieToken(req) {
+  return /(?:^|;\s*)twiggy_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(req.get('cookie') ?? '')?.[1];
+}
+
 export function browserToken(req) {
   if (req.get('X-Twiggy-Client') !== 'web' || req.get('authorization')) return;
-  return /(?:^|;\s*)twiggy_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(req.get('cookie') ?? '')?.[1];
+  return sessionCookieToken(req);
 }
 
 export function requireBearer(store, { allowAgent = false } = {}) {
