@@ -497,14 +497,21 @@ function showCartConfirm(preview, reconfirm = false) {
     confirmBox.append(element('p', 'Please confirm one more time to place this order above ₹2,000.', 'fine'));
   }
   const idempotencyKey = crypto.randomUUID();
-  const confirm = element('button', reconfirm ? `Confirm ${money(preview.total)} order` : `Yes, place order · ${money(preview.total)}`);
+  const payOnlineKey = crypto.randomUUID();
+  const confirm = element('button', reconfirm ? `Confirm Pay on Delivery · ${money(preview.total)}` : `Pay on Delivery · ${money(preview.total)}`);
   confirm.type = 'button';
+  const onlineBtn = element('button', reconfirm ? `Confirm Pay Online (Demo) · ${money(preview.total)}` : `Pay Online (Demo) · ${money(preview.total)}`, 'quiet');
+  onlineBtn.type = 'button';
   const back = element('button', 'Cancel', 'quiet');
   back.type = 'button';
   back.onclick = () => resetCartCheckout(currentCart.items.length > 0);
+  const disableAll = disabled => {
+    confirm.disabled = disabled;
+    onlineBtn.disabled = disabled;
+    back.disabled = disabled;
+  };
   confirm.onclick = async () => {
-    confirm.disabled = true;
-    back.disabled = true;
+    disableAll(true);
     try {
       const result = await json('/orders', {
         method: 'POST',
@@ -522,12 +529,31 @@ function showCartConfirm(preview, reconfirm = false) {
         errBox.textContent = error.message;
         errBox.hidden = false;
       }
-      confirm.disabled = false;
-      back.disabled = false;
+      disableAll(false);
+    }
+  };
+  onlineBtn.onclick = async () => {
+    disableAll(true);
+    try {
+      const session = await json('/payments/sessions', {
+        method: 'POST',
+        body: { confirmation_id: preview.confirmation_id, idempotency_key: payOnlineKey },
+      });
+      if (session.status === 'RECONFIRM_REQUIRED') {
+        showCartConfirm(session, true);
+        return;
+      }
+      location.href = `/pay#${session.session_id}`;
+    } catch (error) {
+      if (errBox) {
+        errBox.textContent = error.message;
+        errBox.hidden = false;
+      }
+      disableAll(false);
     }
   };
   const actions = element('div', undefined, 'account-actions');
-  actions.append(confirm, back);
+  actions.append(confirm, onlineBtn, back);
   confirmBox.append(actions);
   confirmBox.hidden = false;
 }
@@ -625,8 +651,30 @@ function showPreview(data) {
     confirmButton.disabled = true;
     send('yes');
   });
+  const onlineChatBtn = element('button', 'Pay Online (Demo)', 'quiet');
+  onlineChatBtn.type = 'button';
+  onlineChatBtn.disabled = busy;
+  onlineChatBtn.addEventListener('click', async () => {
+    onlineChatBtn.disabled = true;
+    try {
+      const fresh = await json('/orders/preview', { method: 'POST' });
+      const sess = await json('/payments/sessions', {
+        method: 'POST',
+        body: { confirmation_id: fresh.confirmation_id, idempotency_key: crypto.randomUUID() },
+      });
+      if (sess.status === 'RECONFIRM_REQUIRED') {
+        document.querySelector('[data-tab="cart"]')?.click();
+        showCartConfirm(sess, true);
+        return;
+      }
+      location.href = `/pay#${sess.session_id}`;
+    } catch (error) {
+      append(element('p', error.message, 'pf-error fine'));
+      onlineChatBtn.disabled = false;
+    }
+  });
   const actions = element('div', undefined, 'account-actions');
-  actions.append(confirmButton);
+  actions.append(confirmButton, onlineChatBtn);
   if (!data.reconfirm) {
     const more = element('button', 'Add more items', 'quiet');
     more.type = 'button';
@@ -1150,7 +1198,10 @@ async function loadOrdersPanel() {
       const summary = order.items.map(i => `${i.quantity}× ${i.name}`).join(', ');
       card.append(element('p', summary));
       if (order.status !== 'CANCELLED') card.append(buildOrderTimeline(order.status));
-      card.append(element('p', `${order.eta_minutes} min ETA · Pay on Delivery · ${new Date(order.placed_at).toLocaleString()}`, 'muted'));
+      const payLabel = order.payment
+        ? `${order.payment.method} · ${order.payment.status}`
+        : 'Pay on Delivery';
+      card.append(element('p', `${order.eta_minutes} min ETA · ${payLabel} · ${new Date(order.placed_at).toLocaleString()}`, 'muted'));
       const actions = element('div', '', 'account-actions');
       const invoice = element('a', 'View invoice', 'quiet invoice-link');
       invoice.href = `/api/orders/${order.id}/invoice`;

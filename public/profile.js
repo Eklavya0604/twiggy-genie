@@ -178,7 +178,10 @@ async function loadOrders() {
       card.append(head);
       card.append(element('p', order.items.map(i => `${i.quantity}× ${i.name}`).join(', ')));
       if (order.status !== 'CANCELLED') card.append(buildOrderTimeline(order.status));
-      card.append(element('p', `${order.eta_minutes} min ETA · Pay on Delivery · ${new Date(order.placed_at).toLocaleString()}`, 'muted fine'));
+      const payLabel = order.payment
+        ? `${order.payment.method} · ${order.payment.status}`
+        : 'Pay on Delivery';
+      card.append(element('p', `${order.eta_minutes} min ETA · ${payLabel} · ${new Date(order.placed_at).toLocaleString()}`, 'muted fine'));
       const actions = element('div', undefined, 'account-actions');
       const inv = element('a', 'View invoice', 'quiet invoice-link');
       inv.href = `/api/orders/${order.id}/invoice`;

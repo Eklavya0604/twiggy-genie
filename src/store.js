@@ -78,6 +78,26 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       order_id TEXT PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
       last_notified_status TEXT NOT NULL, updated_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS payments (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      order_id TEXT UNIQUE REFERENCES orders(id),
+      confirmation_id TEXT,
+      idempotency_key TEXT,
+      transaction_id TEXT NOT NULL UNIQUE,
+      gateway TEXT NOT NULL DEFAULT 'demo',
+      method TEXT NOT NULL,
+      instrument_label TEXT,
+      status TEXT NOT NULL,
+      amount INTEGER NOT NULL,
+      currency TEXT NOT NULL DEFAULT 'INR',
+      failure_reason TEXT,
+      cart_snapshot TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS payments_idempotency ON payments(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS payments_by_user ON payments(user_id, created_at DESC);
   `);
 
   const hasColumn = (table, column) => db.prepare(`PRAGMA table_info(${table})`).all().some(col => col.name === column);
@@ -340,13 +360,28 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
     });
   }
 
+  function paymentForOrder(orderId, fallbackAmount) {
+    const row = get('SELECT transaction_id, method, instrument_label, status, amount, updated_at FROM payments WHERE order_id = ?', orderId);
+    if (!row) return { transaction_id: `COD-${orderId.slice(0, 8).toUpperCase()}`, method: 'COD', status: 'PENDING', amount: fallbackAmount, instrument_label: 'Pay on Delivery' };
+    return {
+      transaction_id: row.transaction_id,
+      method: row.method,
+      status: row.status,
+      amount: row.amount,
+      instrument_label: row.instrument_label ?? null,
+      updated_at: new Date(row.updated_at).toISOString(),
+    };
+  }
+
   function orderView(row, time) {
     const stage = Math.min(ORDER_STAGES.length - 1, Math.floor(Math.max(0, time - row.placed_at) / stageMs));
+    const receipt = JSON.parse(row.receipt);
     return {
       id: row.id,
-      ...JSON.parse(row.receipt),
+      ...receipt,
       placed_at: new Date(row.placed_at).toISOString(),
       status: row.cancelled_at === null ? ORDER_STAGES[stage] : 'CANCELLED',
+      payment: paymentForOrder(row.id, receipt.total),
     };
   }
 
@@ -373,9 +408,141 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       const receipt = JSON.stringify(cart);
       run('INSERT INTO orders (id, user_id, placed_at, receipt, idempotency_key) VALUES (?, ?, ?, ?, ?)',
         id, user.id, time, receipt, idempotencyKey);
+      const codTxn = `COD-${randomBytes(5).toString('hex').toUpperCase()}`;
+      run(`INSERT INTO payments (id, user_id, order_id, confirmation_id, idempotency_key, transaction_id, gateway, method, instrument_label, status, amount, currency, failure_reason, cart_snapshot, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'cod', 'COD', 'Pay on Delivery', 'PENDING', ?, 'INR', NULL, NULL, ?, ?)`,
+      randomUUID(), user.id, id, confirmationId, idempotencyKey ? `cod:${idempotencyKey}` : null, codTxn, cart.total, time, time);
       invalidateCheckout(user.id);
       run('DELETE FROM carts WHERE user_id = ?', user.id);
       return { status: 'PLACED', order: orderView({ id, receipt, placed_at: time, cancelled_at: null }, time) };
+    });
+  }
+
+  function paymentSessionView(row, time) {
+    const cart = row.cart_snapshot ? JSON.parse(row.cart_snapshot) : null;
+    const linkedOrder = row.order_id ? get('SELECT * FROM orders WHERE id = ? AND user_id = ?', row.order_id, row.user_id) : null;
+    return {
+      session_id: row.id,
+      transaction_id: row.transaction_id,
+      gateway: row.gateway,
+      method: row.method,
+      instrument_label: row.instrument_label ?? null,
+      status: row.status,
+      amount: row.amount,
+      currency: row.currency,
+      confirmation_id: row.confirmation_id,
+      failure_reason: row.failure_reason ?? null,
+      created_at: new Date(row.created_at).toISOString(),
+      updated_at: new Date(row.updated_at).toISOString(),
+      ...(cart && {
+        items: cart.items,
+        eta_minutes: cart.eta_minutes,
+        address: cart.address,
+        restaurant_id: cart.restaurant_id,
+      }),
+      ...(linkedOrder && { order: orderView(linkedOrder, time) }),
+    };
+  }
+
+  function getPaymentRow(userId, sessionId) {
+    const row = get('SELECT * FROM payments WHERE id = ? AND user_id = ?', sessionId, userId);
+    if (!row) throw new CommerceError(404, 'PAYMENT_NOT_FOUND', 'Payment session not found.');
+    return row;
+  }
+
+  function createPaymentSession(user, confirmationId, idempotencyKey, paymentService) {
+    return transaction(() => {
+      user = currentUser(user.id);
+      const time = now();
+      if (idempotencyKey) {
+        const previous = get('SELECT * FROM payments WHERE user_id = ? AND idempotency_key = ?', user.id, idempotencyKey);
+        if (previous) return { replayed: true, session: paymentSessionView(previous, time) };
+      }
+      const confirmation = get('SELECT * FROM confirmations WHERE user_id = ? AND id = ?', user.id, confirmationId);
+      if (!confirmation || confirmation.expires_at <= time) {
+        throw new CommerceError(409, 'INVALID_CONFIRMATION', 'Preview the current cart for a fresh confirmation ID.');
+      }
+      const cart = checkout(user);
+      if (cart.total > 2000 && !confirmation.second_confirmation) {
+        return {
+          reconfirm_required: true,
+          preview: { ...cart, ...issueConfirmation(user.id, time, true), requires_second_confirmation: true },
+        };
+      }
+      const created = paymentService.createSession({ user, amount: cart.total, currency: 'INR', confirmationId, idempotencyKey });
+      const snapshot = JSON.stringify(cart);
+      run(`INSERT INTO payments (id, user_id, order_id, confirmation_id, idempotency_key, transaction_id, gateway, method, instrument_label, status, amount, currency, failure_reason, cart_snapshot, created_at, updated_at)
+        VALUES (?, ?, NULL, ?, ?, ?, ?, 'ONLINE', NULL, 'PENDING', ?, ?, NULL, ?, ?, ?)`,
+      created.id, user.id, confirmationId, idempotencyKey, created.transactionId, created.gateway, created.amount, created.currency, snapshot, time, time);
+      const saved = getPaymentRow(user.id, created.id);
+      return { replayed: false, session: paymentSessionView(saved, time) };
+    });
+  }
+
+  function processPaymentSession(user, sessionId, input, paymentService) {
+    return transaction(() => {
+      user = currentUser(user.id);
+      const time = now();
+      const row = getPaymentRow(user.id, sessionId);
+      if (row.status === 'SUCCESS') {
+        return { replayed: true, session: paymentSessionView(row, time) };
+      }
+      if (row.status === 'CANCELLED') {
+        throw new CommerceError(409, 'PAYMENT_CANCELLED', 'This payment was cancelled. Start a new payment or switch to Pay on Delivery.');
+      }
+      if (!['PENDING', 'FAILED'].includes(row.status)) {
+        throw new CommerceError(409, 'INVALID_PAYMENT_STATE', 'This payment cannot be processed.');
+      }
+
+      const cart = checkout(user);
+      if (cart.total !== row.amount) {
+        throw new CommerceError(409, 'CART_CHANGED', 'Your cart changed after starting payment. Return to cart and review your order again.');
+      }
+
+      const result = paymentService.processPayment({
+        session: { id: row.id, amount: row.amount, currency: row.currency },
+        method: input.method,
+        details: { upi_id: input.upi_id, card_number: input.card_number, bank: input.bank },
+      });
+      const verified = paymentService.verifyPayment({
+        session: { id: row.id, amount: row.amount, currency: row.currency },
+        result,
+      });
+      if (!verified.verified) {
+        throw new CommerceError(409, 'PAYMENT_VERIFY_FAILED', verified.reason || 'Payment verification failed.');
+      }
+
+      if (verified.status === 'FAILED') {
+        run(`UPDATE payments SET method = ?, instrument_label = ?, transaction_id = ?, status = 'FAILED',
+          failure_reason = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
+        input.method, verified.instrumentLabel, verified.transactionId, verified.failureReason, time, row.id, user.id);
+        return { replayed: false, session: paymentSessionView(getPaymentRow(user.id, row.id), time) };
+      }
+
+      const orderId = randomUUID();
+      const receipt = JSON.stringify(cart);
+      run('INSERT INTO orders (id, user_id, placed_at, receipt, idempotency_key) VALUES (?, ?, ?, ?, ?)',
+        orderId, user.id, time, receipt, `pay:${row.id}`);
+      run(`UPDATE payments SET order_id = ?, method = ?, instrument_label = ?, transaction_id = ?, status = 'SUCCESS',
+        failure_reason = NULL, updated_at = ? WHERE id = ? AND user_id = ?`,
+      orderId, input.method, verified.instrumentLabel, verified.transactionId, time, row.id, user.id);
+      invalidateCheckout(user.id);
+      run('DELETE FROM carts WHERE user_id = ?', user.id);
+      return { replayed: false, session: paymentSessionView(getPaymentRow(user.id, row.id), time) };
+    });
+  }
+
+  function cancelPaymentSession(user, sessionId) {
+    return transaction(() => {
+      const time = now();
+      const row = getPaymentRow(user.id, sessionId);
+      if (row.status === 'CANCELLED') return paymentSessionView(row, time);
+      if (row.status === 'SUCCESS') {
+        throw new CommerceError(409, 'PAYMENT_ALREADY_COMPLETED', 'Completed payments cannot be cancelled here.');
+      }
+      run(`UPDATE payments SET status = 'CANCELLED', failure_reason = 'Cancelled by user.', updated_at = ? WHERE id = ? AND user_id = ?`,
+        time, row.id, user.id);
+      return paymentSessionView(getPaymentRow(user.id, row.id), time);
     });
   }
 
@@ -655,6 +822,10 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
     changeCart,
     previewOrder,
     placeOrder,
+    createPaymentSession,
+    getPaymentSession: (user, sessionId) => paymentSessionView(getPaymentRow(user.id, sessionId), now()),
+    processPaymentSession,
+    cancelPaymentSession,
     listOrders: user => {
       const time = now();
       return all('SELECT * FROM orders WHERE user_id = ? ORDER BY placed_at DESC LIMIT 30', user.id)

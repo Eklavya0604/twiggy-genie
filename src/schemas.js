@@ -113,3 +113,14 @@ export const sharedGuestItem = z.strictObject({
   quantity: z.number().int().min(1).max(5).default(1),
   note: z.string().trim().max(160).optional(),
 });
+export const paymentSessionInput = z.strictObject({
+  confirmation_id: z.uuid(),
+  idempotency_key: z.string().trim().min(1).max(128).optional(),
+});
+export const processPaymentInput = z.strictObject({
+  method: z.enum(['UPI', 'CARD', 'NET_BANKING']),
+  upi_id: z.string().trim().max(100).optional(),
+  card_number: z.string().trim().max(32).optional(),
+  bank: z.string().trim().max(64).optional(),
+  idempotency_key: z.string().trim().min(1).max(128).optional(),
+});

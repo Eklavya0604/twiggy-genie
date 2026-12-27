@@ -40,10 +40,19 @@ const confirmation = {
   expires_at: z.iso.datetime(),
 };
 const preview = checkout.extend({ ...confirmation, requires_second_confirmation: z.boolean() });
+const paymentSummary = z.strictObject({
+  transaction_id: z.string(),
+  method: z.enum(['COD', 'UPI', 'CARD', 'NET_BANKING']),
+  status: z.enum(['PENDING', 'SUCCESS', 'FAILED', 'CANCELLED']),
+  amount: z.number().int(),
+  instrument_label: z.string().nullable().optional(),
+  updated_at: z.iso.datetime().optional(),
+});
 const order = checkout.extend({
   id: schemas.orderId,
   placed_at: z.iso.datetime(),
   status: z.enum(['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED']),
+  payment: paymentSummary.optional(),
 });
 // MCP expects a top-level object schema, including when success has two shapes.
 const placeResult = checkout.extend(confirmation).partial().extend({

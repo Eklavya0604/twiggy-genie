@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Order Confirmed · Twiggy Genie</title>
+  <link rel="icon" href="/images/favicon.ico" sizes="any">
+  <link rel="icon" href="/images/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/payment-success.js"></script>
+</head>
+<body class="profile-page-body">
+  <header class="top">
+    <a class="brand" href="/"><img class="brand-logo" src="/images/logo.svg" alt="Twiggy Genie"></a>
+    <a class="quiet nav-link" href="/#orders">View all orders</a>
+  </header>
+
+  <main class="pay-wrap">
+    <div id="ok-loading" class="boot-loading" role="status" aria-live="polite">
+      <div class="boot-spinner" aria-hidden="true"></div>
+      <p class="muted fine">Loading order &amp; payment receipt…</p>
+    </div>
+
+    <section id="ok-error" class="panel pf-signed-out" hidden>
+      <p class="eyebrow">ORDER RECEIPT</p>
+      <h1>Receipt unavailable</h1>
+      <p id="ok-error-msg" class="muted">Sign in to view this order.</p>
+      <a class="primary-link" href="/">Back to Twiggy</a>
+    </section>
+
+    <section id="ok-card" class="panel success-card" hidden>
+      <div class="success-icon" aria-hidden="true">✓</div>
+      <p class="eyebrow">ORDER CONFIRMED</p>
+      <h1 id="ok-title">Thank you for your order!</h1>
+      <p id="ok-subtitle" class="muted"></p>
+
+      <div id="ok-timeline"></div>
+
+      <div class="success-details" id="ok-details"></div>
+
+      <div class="pay-items" id="ok-items"></div>
+
+      <div class="account-actions success-actions">
+        <a id="ok-invoice" class="primary-link" href="#" target="_blank" rel="noopener">View invoice (PDF)</a>
+        <a class="quiet nav-link" href="/#orders">Track in Orders</a>
+        <a class="quiet nav-link" href="/">Back to Twiggy</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

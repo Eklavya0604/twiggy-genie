@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Pay Online (Demo) · Twiggy Genie</title>
+  <link rel="icon" href="/images/favicon.ico" sizes="any">
+  <link rel="icon" href="/images/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/pay.js"></script>
+</head>
+<body class="profile-page-body">
+  <header class="top">
+    <a class="brand" href="/"><img class="brand-logo" src="/images/logo.svg" alt="Twiggy Genie"></a>
+    <a class="quiet nav-link" href="/">← Back to Cart</a>
+  </header>
+
+  <main class="pay-wrap">
+    <div id="pay-loading" class="boot-loading" role="status" aria-live="polite">
+      <div class="boot-spinner" aria-hidden="true"></div>
+      <p class="muted fine">Loading secure demo payment session…</p>
+    </div>
+
+    <section id="pay-error-page" class="panel pf-signed-out" hidden>
+      <p class="eyebrow">PAYMENT SESSION</p>
+      <h1>Session unavailable</h1>
+      <p id="pay-error-msg" class="muted">Please return to your cart and start checkout again.</p>
+      <a class="primary-link" href="/">Return to Twiggy</a>
+    </section>
+
+    <div id="pay-shell" class="pay-grid" hidden>
+      <section class="panel pay-main">
+        <div class="demo-banner" role="alert">
+          <strong>Demo mode: do not enter real details</strong>
+          <span>Simulated gateway — no real money is charged, and card numbers / CVV / PINs are never stored or logged.</span>
+        </div>
+
+        <div class="order-card-head">
+          <div>
+            <p class="eyebrow">TWIGGY PAY · DEMO GATEWAY</p>
+            <h1>Complete payment</h1>
+          </div>
+          <span id="pay-status-badge" class="badge">PENDING</span>
+        </div>
+
+        <div id="pay-feedback" class="pay-feedback" role="alert" hidden>
+          <p id="pay-feedback-text"></p>
+          <div class="account-actions">
+            <button type="button" id="pay-retry-btn">Retry payment</button>
+            <button type="button" id="pay-switch-cod-btn" class="quiet">Switch to Pay on Delivery</button>
+          </div>
+        </div>
+
+        <div class="pay-tabs" role="tablist" aria-label="Payment method">
+          <button type="button" class="pay-tab active" role="tab" data-method="UPI" aria-selected="true">UPI</button>
+          <button type="button" class="pay-tab" role="tab" data-method="CARD" aria-selected="false">Card</button>
+          <button type="button" class="pay-tab" role="tab" data-method="NET_BANKING" aria-selected="false">Net Banking</button>
+        </div>
+
+        <form id="pay-form" class="pay-form">
+          <section data-method-panel="UPI">
+            <label for="upi-id">Demo UPI ID
+              <input id="upi-id" name="upi_id" placeholder="success@demo" autocomplete="off" value="success@demo">
+            </label>
+            <div class="pay-test-chips">
+              <span class="fine muted">Quick fill:</span>
+              <button type="button" class="filter-chip" data-upi="success@demo">success@demo (Success)</button>
+              <button type="button" class="filter-chip" data-upi="fail@demo">fail@demo (Fail)</button>
+            </div>
+          </section>
+
+          <section data-method-panel="CARD" hidden>
+            <label for="card-number">Dummy card number (only last 4 digits are kept)
+              <input id="card-number" name="card_number" inputmode="numeric" placeholder="4242 4242 4242 4242" autocomplete="off" value="4242 4242 4242 4242">
+            </label>
+            <p class="fine muted">No CVV, expiry, or PIN is collected or transmitted to the server.</p>
+            <div class="pay-test-chips">
+              <span class="fine muted">Quick fill:</span>
+              <button type="button" class="filter-chip" data-card="4242 4242 4242 4242">4242 •••• 4242 (Success)</button>
+              <button type="button" class="filter-chip" data-card="4000 0000 0000 0002">4000 •••• 0002 (Fail)</button>
+            </div>
+          </section>
+
+          <section data-method-panel="NET_BANKING" hidden>
+            <label for="bank-select">Choose demo bank
+              <select id="bank-select" name="bank"></select>
+            </label>
+            <p class="fine muted">Select “Fail Demo Bank” to simulate a bank gateway timeout.</p>
+          </section>
+
+          <p id="pay-inline-err" class="pf-error fine" role="alert" hidden></p>
+
+          <div class="pay-actions">
+            <button id="pay-submit-btn" type="submit" class="cart-place-btn">Pay now</button>
+            <button id="pay-cancel-btn" type="button" class="quiet">Cancel payment</button>
+          </div>
+        </form>
+      </section>
+
+      <aside class="panel pay-summary" aria-label="Order summary">
+        <p class="eyebrow">ORDER SUMMARY</p>
+        <h2 id="pay-amount-big">₹0</h2>
+        <p id="pay-txn-meta" class="fine muted"></p>
+        <div id="pay-items" class="pay-items"></div>
+        <p id="pay-delivery" class="fine muted"></p>
+        <p class="fine muted">Calculated and locked by the server. Your cart stays untouched if you cancel or payment fails.</p>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

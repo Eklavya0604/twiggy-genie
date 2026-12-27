@@ -12,11 +12,13 @@ import { mountOAuth } from './oauth.js';
 import { genieHandler } from './genie.js';
 import { createNotificationEngine } from './notifications.js';
 import { createOllamaModel } from './ollama.js';
+import { createDemoPaymentService, DEMO_BANKS } from './payments.js';
 
 export function createApp(store, {
   now = Date.now, enableEval = false, trustProxy = false, mcpAllowedOrigins = [],
   model = createOllamaModel({ endpoint: 'http://127.0.0.1:11434', model: 'qwen2.5-coder:3b' }),
   notifications = createNotificationEngine(store),
+  paymentService = createDemoPaymentService({ now }),
 } = {}) {
   const app = express();
   app.disable('x-powered-by');
@@ -51,6 +53,12 @@ export function createApp(store, {
   app.use(express.static(fileURLToPath(new URL('../public/', import.meta.url))));
   app.get('/profile', (_req, res) => {
     res.sendFile(fileURLToPath(new URL('../public/profile.html', import.meta.url)));
+  });
+  app.get('/pay', (_req, res) => {
+    res.sendFile(fileURLToPath(new URL('../public/pay.html', import.meta.url)));
+  });
+  app.get('/payment-success', (_req, res) => {
+    res.sendFile(fileURLToPath(new URL('../public/payment-success.html', import.meta.url)));
   });
 
   const authLimit = rateLimit({ windowMs: 60_000, limit: 12, standardHeaders: 'draft-8', legacyHeaders: false });
@@ -141,6 +149,8 @@ export function createApp(store, {
     const order = store.trackOrder(req.user, schemas.orderId.parse(req.params.id));
     const esc = text => String(text).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     const rows = order.items.map(item => `<tr><td>${esc(item.name)}</td><td>${item.quantity}</td><td>₹${item.price}</td><td>₹${item.subtotal}</td></tr>`).join('');
+    const pay = order.payment ?? { method: 'COD', status: 'PENDING', transaction_id: `COD-${order.id.slice(0, 8).toUpperCase()}` };
+    const payLabel = `${esc(pay.method)}${pay.instrument_label ? ` (${esc(pay.instrument_label)})` : ''} · ${esc(pay.status)}`;
     res.set('Cache-Control', 'no-store').type('html').send(`<!doctype html>
 <html lang="en">
 <head>
@@ -158,13 +168,13 @@ export function createApp(store, {
       </div>
       <span class="badge${order.status === 'CANCELLED' ? ' cancelled' : order.status === 'DELIVERED' ? ' delivered' : ''}">${esc(order.status.replaceAll('_', ' '))}</span>
     </div>
-    <p class="muted fine">Order ID: ${esc(order.id)}<br>Placed: ${esc(new Date(order.placed_at).toLocaleString())}<br>Deliver to: ${esc(order.address.label)} (${order.eta_minutes} min ETA)<br>Payment: Pay on Delivery</p>
+    <p class="muted fine">Order ID: ${esc(order.id)}<br>Placed: ${esc(new Date(order.placed_at).toLocaleString())}<br>Deliver to: ${esc(order.address.label)} (${order.eta_minutes} min ETA)<br>Payment: ${payLabel}<br>Transaction ID: ${esc(pay.transaction_id)}</p>
     <table class="invoice-table">
       <thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Subtotal</th></tr></thead>
       <tbody>${rows}</tbody>
       <tfoot><tr><td colspan="3"><strong>Total (INR)</strong></td><td><strong>₹${order.total}</strong></td></tr></tfoot>
     </table>
-    <p class="muted fine">Use your browser’s Print button (Ctrl+P) to save as PDF. Payment method: Pay on Delivery.</p>
+    <p class="muted fine">Use your browser’s Print button (Ctrl+P) to save as PDF. ${pay.method === 'COD' ? 'Payment method: Pay on Delivery.' : 'Demo online payment — no real money was charged.'}</p>
   </main>
 </body>
 </html>`);
@@ -289,6 +299,30 @@ export function createApp(store, {
     const result = store.placeOrder(req.user, confirmation_id, idempotency_key ?? req.get('Idempotency-Key') ?? null);
     if (result.status === 'PLACED') void notifications.notifyOrderStatus(req.user.id, result.order).catch(() => {});
     res.status(result.status === 'PLACED' ? 201 : 200).json(result);
+  });
+  app.get('/api/payments/banks', (_req, res) => res.json({ gateway: paymentService.gateway, banks: DEMO_BANKS }));
+  app.post('/api/payments/sessions', perAccount(20), (req, res) => {
+    const { confirmation_id, idempotency_key } = schemas.paymentSessionInput.parse(req.body);
+    const out = store.createPaymentSession(req.user, confirmation_id, idempotency_key ?? req.get('Idempotency-Key') ?? null, paymentService);
+    if (out.reconfirm_required) {
+      return res.status(200).json({ status: 'RECONFIRM_REQUIRED', ...out.preview });
+    }
+    return res.status(out.replayed ? 200 : 201).json(out.session);
+  });
+  app.get('/api/payments/sessions/:id', (req, res) => {
+    res.json(store.getPaymentSession(req.user, schemas.orderId.parse(req.params.id)));
+  });
+  app.post('/api/payments/sessions/:id/process', perAccount(20), (req, res) => {
+    const id = schemas.orderId.parse(req.params.id);
+    const input = schemas.processPaymentInput.parse(req.body);
+    const out = store.processPaymentSession(req.user, id, input, paymentService);
+    if (!out.replayed && out.session.status === 'SUCCESS' && out.session.order) {
+      void notifications.notifyOrderStatus(req.user.id, out.session.order).catch(() => {});
+    }
+    res.json(out.session);
+  });
+  app.post('/api/payments/sessions/:id/cancel', perAccount(20), (req, res) => {
+    res.json(store.cancelPaymentSession(req.user, schemas.orderId.parse(req.params.id)));
   });
   app.get('/api/notifications/config', (req, res) => {
     const deviceCount = store.pushSubscriptionCount(req.user.id);
