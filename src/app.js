@@ -15,6 +15,7 @@ import { createNotificationEngine } from './notifications.js';
 import { createOllamaModel } from './ollama.js';
 import { createDemoPaymentService, DEMO_BANKS } from './payments.js';
 import { createWeatherService } from './weather.js';
+import { buildOpenApiSpec } from './openapi.js';
 
 export function createApp(store, {
   now = Date.now, enableEval = false, trustProxy = false, mcpAllowedOrigins = [],
@@ -101,6 +102,9 @@ export function createApp(store, {
   app.get('/rider', (_req, res) => {
     res.sendFile(fileURLToPath(new URL('../public/rider.html', import.meta.url)));
   });
+  app.get('/api-docs', (_req, res) => {
+    res.sendFile(fileURLToPath(new URL('../public/api-docs.html', import.meta.url)));
+  });
 
   const authLimit = rateLimit({ windowMs: 60_000, limit: 12, standardHeaders: 'draft-8', legacyHeaders: false });
   const perAccount = limit => rateLimit({
@@ -117,6 +121,10 @@ export function createApp(store, {
   const authenticate = requireBearer(store);
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
   app.get('/api/cities', (_req, res) => res.json({ cities: cityCenters, demo_enabled: enableEval }));
+  app.get('/api/openapi.json', (req, res) => {
+    const origin = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    res.json(buildOpenApiSpec(origin));
+  });
   const sharedWriteLimit = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false });
   app.get('/api/shared', (req, res) => res.json(store.readShare(schemas.capability.parse(req.get('X-Twiggy-Share')))));
   app.post('/api/shared/messages', sharedWriteLimit, (req, res) => {

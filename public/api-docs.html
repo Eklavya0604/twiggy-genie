@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>API Docs &amp; MCP Explorer · Twiggy Genie</title>
+  <link rel="icon" href="/images/favicon.ico" sizes="any">
+  <link rel="icon" href="/images/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/api-docs.js"></script>
+</head>
+<body class="profile-page-body">
+  <header class="top">
+    <a class="brand" href="/"><img class="brand-logo" src="/images/logo.svg" alt="Twiggy Genie"></a>
+    <div class="account-actions">
+      <a class="quiet nav-link" href="/api/openapi.json" target="_blank" rel="noopener">OpenAPI JSON</a>
+      <a class="quiet nav-link" href="/">← Back to Twiggy</a>
+    </div>
+  </header>
+
+  <main class="pf-page-wrap">
+    <section class="pf-page-card">
+      <div class="pf-banner">
+        <div>
+          <p class="eyebrow agent-eyebrow">TWIGGY GENIE · INTERACTIVE REFERENCE</p>
+          <h1>API &amp; MCP Explorer</h1>
+          <p id="docs-meta" class="pf-sub">Loading OpenAPI 3.1 specification…</p>
+        </div>
+        <div class="account-actions">
+          <button type="button" id="try-health" class="quiet pf-back-btn">Test /health</button>
+          <button type="button" id="try-cities" class="quiet pf-back-btn">Test /api/cities</button>
+        </div>
+      </div>
+
+      <div class="pf-content pf-page-content docs-wrap">
+        <pre id="docs-live-out" class="docs-live-out" hidden></pre>
+        <div class="docs-filter-row">
+          <input id="docs-search" type="search" placeholder="Filter endpoints (e.g. cart, dine, rider, oauth, mcp)…" aria-label="Filter API endpoints">
+        </div>
+        <div id="docs-list"></div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -1780,6 +1780,10 @@ for (const tab of document.querySelectorAll('.side-tab')) {
       ordersTimer = setInterval(loadOrdersPanel, 5000);
     }
     if (target === 'account') renderAccountPanel();
+    if (!groupKey) {
+      const slug = target === 'explore' ? 'menu' : target;
+      if (location.hash !== `#${slug}`) history.replaceState(null, '', `#${slug}`);
+    }
   });
 }
 byId('refresh-orders')?.addEventListener('click', loadOrdersPanel);
@@ -1818,7 +1822,8 @@ try {
     if (btn) btn.hidden = !enabled;
   }).catch(() => {});
   if (profile) {
-    const initialTab = groupKey ? 'cart' : location.hash === '#orders' ? 'orders' : 'explore';
+    const hashTab = { '#menu': 'explore', '#cart': 'cart', '#orders': 'orders', '#account': 'account' }[location.hash];
+    const initialTab = groupKey ? 'cart' : (hashTab ?? 'explore');
     document.querySelector(`[data-tab="${initialTab}"]`)?.click();
     detectNearestCity();
     getSwRegistration().then(() => refreshAlertsUI());

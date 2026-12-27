@@ -306,6 +306,17 @@ test('collaborative shared chat lets friends message and add eligible dishes wit
   assert.ok(!JSON.stringify(view.data).includes('owner@example.com'));
   assert.ok(!JSON.stringify(view.data).includes('Private Villa 9'));
 
+  // Interactive API docs & OpenAPI 3.1 JSON load publicly.
+  const docsPage = await fetch(`${srv.base}/api-docs`);
+  assert.equal(docsPage.status, 200);
+  assert.match(await docsPage.text(), /API &amp; MCP Explorer/);
+  const specRes = await fetch(`${srv.base}/api/openapi.json`);
+  assert.equal(specRes.status, 200);
+  const spec = await specRes.json();
+  assert.equal(spec.openapi, '3.1.0');
+  assert.ok(spec.paths['/mcp']);
+  assert.ok(spec.paths['/api/cart/fulfillment']);
+
   // Friend posts a note in the shared chat without logging in.
   const msg = await srv.api('/shared/messages', {
     method: 'POST', headers: { 'X-Twiggy-Share': collab.data.key },
