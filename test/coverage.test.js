@@ -355,3 +355,32 @@ test('collaborative shared chat lets friends message and add eligible dishes wit
   assert.equal((await srv.api(`/genie/conversations/${convo.id}/share`, { method: 'DELETE', token: host })).status, 204);
   assert.equal((await srv.api('/shared', { headers: { 'X-Twiggy-Share': collab.data.key } })).status, 404);
 });
+
+test('shared chat ignores solo default budget so friends can add items when no explicit cart cap is set', async t => {
+  const srv = await makeServer(t);
+  const host = await srv.signup('group-solo@example.com', 'password-123', {
+    city: 'Bengaluru', diet: 'veg', allergens: ['peanut'], budget: 500,
+    address: { label: 'Center', lat: 12.9716, lng: 77.5946 },
+  });
+  const { data: convo } = await srv.api('/genie/conversations', { method: 'POST', token: host });
+  const ownerHash = (await import('node:crypto')).createHash('sha256').update(host).digest('hex');
+  const turn = srv.store.beginTurn(srv.store.authenticate(ownerHash), convo.id, 'Group lunch');
+  srv.store.finishTurn(convo.id, turn.turnId, 'Share to order together.', {});
+
+  await srv.api('/cart/items', { method: 'POST', token: host, body: { dish_id: 'D0001', quantity: 1 } });
+  const collab = await srv.api(`/genie/conversations/${convo.id}/share`, { method: 'POST', token: host, body: { allow_group: true } });
+  const view = await srv.api('/shared', { headers: { 'X-Twiggy-Share': collab.data.key } });
+  assert.equal(view.status, 200);
+  assert.equal(view.data.group.max_total, null);
+  assert.ok(view.data.group.dishes.length > 0);
+
+  const guestDish = view.data.group.dishes.find(d => d.id !== 'D0001');
+  const added = await srv.api('/shared/items', {
+    method: 'POST', headers: { 'X-Twiggy-Share': collab.data.key },
+    body: { name: 'Aman', dish_id: guestDish.id, quantity: 1 },
+  });
+  assert.equal(added.status, 201);
+  const cart = await srv.api('/cart', { token: host });
+  assert.equal(cart.data.max_total, null);
+  assert.ok(cart.data.total > 500);
+});

@@ -1017,7 +1017,7 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
         try {
           const restaurant = orderableRestaurant(cart.restaurant_id, owner);
           const menu = getMenu(owner, cart.restaurant_id, {});
-          const maxTotal = cart.max_total ?? owner.budget ?? null;
+          const maxTotal = cart.max_total ?? null;
           const remaining = maxTotal === null ? null : Math.max(0, maxTotal - cart.total);
           group = {
             restaurant: restaurant.name,
@@ -1085,11 +1085,11 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
         const existing = cart.items.find(item => item.id === dish.id);
         const nextQty = (existing?.quantity ?? 0) + quantity;
         if (nextQty > 99) throw new CommerceError(409, 'QUANTITY_LIMIT', 'Quantity cannot exceed 99 per dish.');
-        const maxTotal = cart.max_total ?? owner.budget ?? null;
+        const maxTotal = cart.max_total ?? null;
         checkBudget(cart.total - (existing?.subtotal ?? 0) + dish.price * nextQty, maxTotal);
 
         run(`INSERT INTO carts (user_id, max_total, version) VALUES (?, ?, 1) ON CONFLICT(user_id)
-          DO UPDATE SET max_total = excluded.max_total, version = carts.version + 1`, owner.id, maxTotal);
+          DO UPDATE SET version = carts.version + 1`, owner.id, maxTotal);
         run(`INSERT INTO cart_items (user_id, dish_id, quantity, added_by, note) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, dish_id)
           DO UPDATE SET quantity = excluded.quantity,
             added_by = COALESCE(cart_items.added_by, excluded.added_by),

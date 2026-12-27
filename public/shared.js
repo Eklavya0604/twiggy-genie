@@ -203,7 +203,7 @@ itemForm.addEventListener('submit', async event => {
   } catch (error) {
     showCartError(error.message);
   } finally {
-    btn.disabled = false;
+    btn.disabled = !byId('guest-dish').options.length;
   }
 });
 
