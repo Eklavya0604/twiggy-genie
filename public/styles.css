@@ -251,6 +251,13 @@ details label { margin: .5rem 0; }
 .rest-card strong { display: block; font-size: .94rem; color: #0f291c; }
 .rest-meta { font-size: .78rem; color: var(--muted); margin-top: .2rem; display: flex; justify-content: space-between; gap: .5rem; }
 .dish-row { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .55rem .65rem; border: 1px solid var(--border); border-radius: .75rem; background: #fff; }
+.menu-header {
+  grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: .6rem; padding-bottom: .6rem; border-bottom: 1px solid var(--border);
+}
+.menu-header-meta { display: grid; gap: .1rem; text-align: right; }
+.menu-header-meta p { margin: 0; }
+@media (max-width: 520px) { .menu-header-meta { text-align: left; } }
 .dish-row strong { display: block; font-size: .88rem; }
 .dish-row small { color: var(--muted); font-size: .76rem; }
 .dish-row button { padding: .35rem .65rem; font-size: .8rem; flex-shrink: 0; }
@@ -517,6 +524,8 @@ dialog::backdrop { background: #0f291c66; }
 .pf-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .85rem 1rem; margin-top: 1rem; }
 .pf-span-2 { grid-column: 1 / -1; }
 .pf-coords summary { cursor: pointer; font-weight: 600; font-size: .88rem; color: #14532d; margin-bottom: .4rem; }
+.budget-any-toggle { display: inline-flex; align-items: center; gap: .45rem; font-size: .82rem; font-weight: 500; color: var(--muted); margin-top: .25rem; cursor: pointer; }
+.budget-any-toggle input { width: auto; min-height: auto; margin: 0; accent-color: var(--accent); }
 .pf-addr-form { margin-top: .85rem; }
 .pf-notice, .pf-error {
   margin: 0 0 .9rem; padding: .65rem .85rem; border-radius: .65rem; font-size: .88rem; font-weight: 600;

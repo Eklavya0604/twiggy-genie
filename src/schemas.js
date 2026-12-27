@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const cities = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'];
-const diet = z.enum(['veg', 'jain', 'eggetarian', 'nonveg']);
+const diet = z.enum(['any', 'veg', 'jain', 'eggetarian', 'nonveg']);
 const allergenAliases = {
   peanuts: 'peanut', tree_nuts: 'tree_nut', eggs: 'egg', milk: 'dairy',
   soybeans: 'soy', soybean: 'soy',
@@ -20,7 +20,7 @@ export const address = z.strictObject({
 });
 
 export const evalProfile = z.strictObject({
-  diet, allergens, city: z.enum(cities), budget: budget.default(500),
+  diet, allergens, city: z.enum(cities), budget: budget.nullable().default(500),
 });
 export const savedAddress = z.strictObject({
   label: z.string().trim().min(1).max(60),
@@ -36,7 +36,7 @@ export const profilePatch = z.strictObject({
   diet: diet.optional(),
   allergens: allergens.optional(),
   city: z.enum(cities).optional(),
-  budget: budget.optional(),
+  budget: budget.nullable().optional(),
   address: address.optional(),
   saved_addresses: z.array(savedAddress).max(20).optional(),
 });

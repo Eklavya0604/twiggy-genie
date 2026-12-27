@@ -217,7 +217,8 @@ async function loadGroup() {
   try {
     const group = await json('/group');
     const expiry = group.expires_at ? ` · expires ${new Date(group.expires_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '';
-    byId('group-info').textContent = `${group.restaurant} (${group.city}) · ${money(group.remaining)} left of ${money(group.max_total)}${expiry}`;
+    const budgetLabel = group.max_total == null ? 'No budget cap' : `${money(group.remaining)} left of ${money(group.max_total)}`;
+    byId('group-info').textContent = `${group.restaurant} (${group.city}) · ${budgetLabel}${expiry}`;
     const itemsBox = byId('group-current-items');
     if (itemsBox) {
       itemsBox.replaceChildren();
@@ -560,7 +561,7 @@ function showComparison(data) {
     ? `${money(data.remaining)} available after your ${money(data.cart_total)} cart.`
     : `Up to ${money(data.remaining)} for one serving.`;
   card.append(element('p', `${scope} ${budget}`, 'muted'));
-  const diets = { veg: 'Vegetarian', nonveg: 'All diets', jain: 'Jain', eggetarian: 'Eggetarian' };
+  const diets = { any: 'Any diet', veg: 'Vegetarian', nonveg: 'All diets', jain: 'Jain', eggetarian: 'Eggetarian' };
   const dietsApplied = [...new Set([data.diet, data.requested_diet].filter(Boolean))].map(diet => diets[diet]);
   const exclusions = data.excluded_allergens.map(name => name.replaceAll('_', ' '));
   card.append(element('p', `${dietsApplied.join(' · ')}${exclusions.length ? ` · Excludes ${exclusions.join(', ')} by menu label` : ''}`, 'fine'));
@@ -1169,7 +1170,7 @@ function renderAccountPanel() {
     ['City', profile?.city ?? '—'],
     ['Diet', profile?.diet ?? '—'],
     ['Allergens', profile?.allergens?.length ? profile.allergens.join(', ') : 'None'],
-    ['Default budget', profile?.budget ? `₹${profile.budget}` : '—'],
+    ['Default budget', profile?.budget == null ? 'Any (no limit)' : `₹${profile.budget}`],
     ['Address', profile?.address?.label ?? '—'],
   ];
   for (const [label, value] of rows) {
@@ -1252,12 +1253,17 @@ async function loadRestaurantMenu(id) {
   try {
     const { restaurant, dishes } = await json(`/restaurants/${id}/menu`);
     list.replaceChildren();
+    const head = element('div', '', 'menu-header');
     const back = element('button', '← All restaurants', 'quiet');
     back.type = 'button';
     back.onclick = () => loadExplore(byId('explore-search').value);
-    list.append(back);
-    list.append(element('strong', `${restaurant.name} · ★ ${restaurant.rating}`));
-    list.append(element('p', `${restaurant.cuisine} · ${dishes.length} eligible dishes`, 'muted fine'));
+    const meta = element('div', '', 'menu-header-meta');
+    meta.append(
+      element('strong', `${restaurant.name} · ★ ${restaurant.rating}`),
+      element('p', `${restaurant.cuisine} · ${dishes.length} eligible dishes`, 'muted fine'),
+    );
+    head.append(back, meta);
+    list.append(head);
     for (const dish of dishes) {
       const row = element('div', '', 'dish-row');
       const info = element('div');
@@ -1386,6 +1392,7 @@ try {
         city => {
           draft.city = city;
           askStep('Step 2/3: What is your diet preference?', [
+            { label: 'Any', value: 'any', primary: draft.diet === 'any' },
             { label: 'Vegetarian', value: 'veg', primary: draft.diet === 'veg' },
             { label: 'Non-veg', value: 'nonveg', primary: draft.diet === 'nonveg' },
             { label: 'Jain', value: 'jain', primary: draft.diet === 'jain' },
@@ -1425,16 +1432,17 @@ try {
 
     const card = element('div', '', 'preview');
     const isNew = profile.preferences_set === false;
+    const budgetText = profile.budget == null ? 'Any budget' : `₹${profile.budget}`;
     card.append(element('p', isNew
       ? 'Welcome to Twiggy Genie! Before I search menus, let’s set your preferences in chat.'
-      : `Welcome back! Continue with your saved preferences (${profile.city} · ${profile.diet} · ₹${profile.budget}) or set new ones?`));
+      : `Welcome back! Continue with your saved preferences (${profile.city} · ${profile.diet} · ${budgetText}) or set new ones?`));
     const row = element('div', '', 'account-actions');
     if (!isNew) {
       const cont = element('button', 'Continue with saved');
       cont.type = 'button';
       cont.onclick = () => {
         card.remove();
-        append(element('div', `Continuing with ${profile.city} · ${profile.diet} · ₹${profile.budget}. What are you craving?`, 'bubble'));
+        append(element('div', `Continuing with ${profile.city} · ${profile.diet} · ${budgetText}. What are you craving?`, 'bubble'));
       };
       row.append(cont);
     }

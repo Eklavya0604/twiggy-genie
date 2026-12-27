@@ -209,3 +209,65 @@ test('dedicated /profile page and PATCH /api/profile + /api/profile/addresses ro
     await ctx.close();
   }
 });
+
+test('Any diet and null budget keep allergen, unverified allergen, and explicit cart budget guardrails active', async () => {
+  const ctx = await setup();
+  try {
+    const updated = await ctx.req('/profile', {
+      method: 'PATCH', token: ctx.token,
+      body: { diet: 'any', budget: null, allergens: ['sesame'] },
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.data.diet, 'any');
+    assert.equal(updated.data.budget, null);
+
+    // Unlabelled allergen still fails closed even with diet='any' and budget=null.
+    const unverified = await ctx.req('/cart/items', { method: 'POST', token: ctx.token, body: { dish_id: 'D0001', quantity: 1 } });
+    assert.equal(unverified.status, 409);
+    assert.equal(unverified.data.code, 'UNVERIFIED_ALLERGEN');
+
+    // Clear allergens, keep diet='any' & budget=null -> explicit max_total on add_to_cart still enforces hard cap.
+    await ctx.req('/profile', { method: 'PATCH', token: ctx.token, body: { allergens: [] } });
+    const over = await ctx.req('/cart/items', { method: 'POST', token: ctx.token, body: { dish_id: 'D0001', quantity: 1, max_total: 1 } });
+    assert.equal(over.status, 409);
+    assert.equal(over.data.code, 'OVER_BUDGET');
+
+    // Group order menu handles null host budget without turning remaining into 0.
+    const added = await ctx.req('/cart/items', { method: 'POST', token: ctx.token, body: { dish_id: 'D0001', quantity: 1 } });
+    assert.equal(added.status, 200);
+    const invite = await ctx.req('/cart/group', { method: 'POST', token: ctx.token });
+    const group = await ctx.req('/group', { token: ctx.token, headers: { 'X-Twiggy-Group': invite.data.key } });
+    assert.equal(group.status, 200);
+    assert.equal(group.data.max_total, null);
+    assert.equal(group.data.remaining, null);
+    assert.ok(group.data.dishes.length > 0);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('cross-city stale coordinates snap back to active city center so ETAs stay realistic', async () => {
+  const ctx = await setup();
+  try {
+    // Save Delhi city with Mumbai coordinates (simulates stale cross-city address).
+    const updated = await ctx.req('/profile', {
+      method: 'PUT', token: ctx.token,
+      body: {
+        city: 'Delhi', diet: 'any', allergens: [], budget: null,
+        address: { label: 'Mumbai city center', lat: 19.0760, lng: 72.8777 },
+      },
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.data.city, 'Delhi');
+    assert.equal(updated.data.address.label, 'Delhi city center');
+    assert.equal(updated.data.address.lat, 28.6139);
+
+    const search = await ctx.req('/restaurants/search', { method: 'POST', token: ctx.token, body: {} });
+    assert.equal(search.status, 200);
+    assert.ok(search.data.restaurants.length > 0);
+    assert.ok(search.data.restaurants.every(r => r.city === 'Delhi'));
+    assert.ok(search.data.restaurants.every(r => r.min_eta_minutes < 180));
+  } finally {
+    await ctx.close();
+  }
+});

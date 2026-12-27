@@ -14,7 +14,7 @@ export async function compareMeals(call, user, limits, subject, alternatives = f
   }
   const replacing = alternatives ? cart.items[0] : null;
   const cap = Math.min(limits.max_total ?? Infinity, cart.max_total ?? Infinity);
-  const unlimited = budgetCleared && !Number.isFinite(cap);
+  const unlimited = (budgetCleared || user.budget == null) && !Number.isFinite(cap);
   const maxTotal = Number.isFinite(cap) ? cap : unlimited ? null : Math.max(user.budget, cart.total);
   const remaining = maxTotal === null ? null : maxTotal - cart.total + (replacing?.subtotal ?? 0);
   if (remaining !== null && remaining < 1) return { message: 'There’s no room left in your cart budget. Would you like to change the cart first?' };

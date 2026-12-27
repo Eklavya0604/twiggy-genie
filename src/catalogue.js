@@ -20,13 +20,32 @@ const labelledAllergens = new Set(dishes.flatMap(dish => dish.allergens));
 export const isLabelledAllergen = name => labelledAllergens.has(name);
 const menus = Map.groupBy(dishes, dish => dish.restaurant_id);
 
-export function travelMinutes(restaurant, address) {
+const MAX_CITY_RADIUS_KM = 60;
+
+function haversineKm(aLat, aLng, bLat, bLng) {
   const radians = degrees => degrees * Math.PI / 180;
-  const lat1 = radians(restaurant.lat);
-  const lat2 = radians(address.lat);
-  const dLng = radians(address.lng - restaurant.lng);
+  const lat1 = radians(aLat);
+  const lat2 = radians(bLat);
+  const dLng = radians(bLng - aLng);
   const haversine = Math.sin((lat2 - lat1) / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
-  const km = 6371 * 2 * Math.asin(Math.sqrt(Math.min(1, haversine)));
+  return 6371 * 2 * Math.asin(Math.sqrt(Math.min(1, haversine)));
+}
+
+export function normalizeCityAddress(city, address) {
+  const center = cityCenters[city];
+  if (!center) return address;
+  const kmFromCenter = haversineKm(address.lat, address.lng, center[0], center[1]);
+  if (kmFromCenter <= MAX_CITY_RADIUS_KM) return address;
+  const label = /\bcity center$/i.test(address.label) ? `${city} city center` : address.label;
+  return { label, lat: center[0], lng: center[1] };
+}
+
+export function travelMinutes(restaurant, address) {
+  const center = cityCenters[restaurant.city];
+  const delivery = center && haversineKm(address.lat, address.lng, center[0], center[1]) > MAX_CITY_RADIUS_KM
+    ? { lat: center[0], lng: center[1] }
+    : address;
+  const km = haversineKm(restaurant.lat, restaurant.lng, delivery.lat, delivery.lng);
   // shortcut: model travel at a fixed speed until routing data is available.
   return Math.ceil(km * 60 / 25);
 }

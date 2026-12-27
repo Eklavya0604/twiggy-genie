@@ -332,7 +332,7 @@ async function chatTurn({ client, model, message, reply_to, user, state, send, s
   if (recommendation || named || cuisine) {
     const filters = guardedArgs('search_restaurants', named ? { dish: named.dish } : {}, state.limits);
     if (filters.max_price !== undefined) filters.max_price = Math.floor(filters.max_price / (named?.quantity ?? 1));
-    else if (recommendation) filters.max_price = user.budget;
+    else if (recommendation && user.budget != null) filters.max_price = user.budget;
     const { result } = await call('search_restaurants', { ...filters, ...(cuisine && { cuisine }) });
     const restaurant = result?.restaurants[0];
     if (restaurant) {

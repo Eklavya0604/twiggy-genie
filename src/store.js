@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { dishRestriction, getDish, getMenu, getRestaurant, orderableRestaurant, travelMinutes } from './catalogue.js';
+import { dishRestriction, getDish, getMenu, getRestaurant, normalizeCityAddress, orderableRestaurant, travelMinutes } from './catalogue.js';
 import { CommerceError } from './errors.js';
 
 const CONFIRMATION_TTL = 5 * 60_000;
@@ -179,19 +179,20 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
   function updateProfile(user, profile) {
     return transaction(() => {
       const previous = currentUser(user.id);
-      run('UPDATE users SET profile = ? WHERE id = ?', JSON.stringify(profile), user.id);
-      if (profile.city !== previous.city) {
+      const normalized = { ...profile, address: normalizeCityAddress(profile.city, profile.address) };
+      run('UPDATE users SET profile = ? WHERE id = ?', JSON.stringify(normalized), user.id);
+      if (normalized.city !== previous.city) {
         run('DELETE FROM carts WHERE user_id = ?', user.id);
       } else {
         for (const row of cartRows(user.id)) {
-          if (dishRestriction(getDish(row.dish_id), profile)) {
+          if (dishRestriction(getDish(row.dish_id), normalized)) {
             run('DELETE FROM cart_items WHERE user_id = ? AND dish_id = ?', user.id, row.dish_id);
           }
         }
         if (!cartRows(user.id).length) run('DELETE FROM carts WHERE user_id = ?', user.id);
       }
       invalidateCheckout(user.id);
-      return { id: user.id, ...profile };
+      return { id: user.id, ...normalized };
     });
   }
 
@@ -233,7 +234,12 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
         checkDish(dish, user);
         const group = groupOwner(groupKey, user);
         user = group.owner;
-        input = { dish_id: dish.id, quantity: input.quantity, max_total: group.cart.max_total ?? user.budget, note: input.note };
+        const groupMax = group.cart.max_total ?? user.budget;
+        input = {
+          dish_id: dish.id, quantity: input.quantity,
+          ...(groupMax != null && { max_total: groupMax }),
+          note: input.note,
+        };
       }
       const cart = loadCart(user);
       if (input.expected_version !== undefined && cart.version !== input.expected_version) {
@@ -432,8 +438,8 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
     groupMenu(user, key) {
       const { owner, cart, invite } = groupOwner(key, user);
       const menu = getMenu(owner, cart.restaurant_id, {});
-      const maxTotal = cart.max_total ?? owner.budget;
-      const remaining = Math.max(0, maxTotal - cart.total);
+      const maxTotal = cart.max_total ?? owner.budget ?? null;
+      const remaining = maxTotal === null ? null : Math.max(0, maxTotal - cart.total);
       return {
         restaurant: menu.restaurant.name,
         city: owner.city,
@@ -448,7 +454,7 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
           ...(item.added_by && { added_by: item.added_by }),
           ...(item.note && { note: item.note }),
         })),
-        dishes: menu.dishes.filter(dish => !dishRestriction(dish, user) && dish.price <= remaining),
+        dishes: menu.dishes.filter(dish => !dishRestriction(dish, user) && dish.price <= (remaining ?? Infinity)),
       };
     },
     updateProfile,

@@ -67,16 +67,28 @@ function populateCities() {
 
 function syncHeader() {
   if (!profile) return;
-  const dietLabels = { veg: 'Vegetarian', nonveg: 'All diets', jain: 'Jain', eggetarian: 'Eggetarian' };
+  const dietLabels = { any: 'Any diet', veg: 'Vegetarian', nonveg: 'All diets', jain: 'Jain', eggetarian: 'Eggetarian' };
   byId('pf-avatar').textContent = (profile.city?.[0] ?? 'T').toUpperCase();
-  byId('pf-subtitle').textContent = `${profile.city} · ${dietLabels[profile.diet] ?? profile.diet} · Default budget ₹${profile.budget}`;
+  const budgetText = profile.budget == null ? 'Any budget' : `Default budget ₹${profile.budget}`;
+  byId('pf-subtitle').textContent = `${profile.city} · ${dietLabels[profile.diet] ?? profile.diet} · ${budgetText}`;
+}
+
+function syncBudgetToggle(isAny) {
+  const form = byId('pf-form');
+  const toggle = byId('pf-budget-any');
+  toggle.checked = isAny;
+  form.elements.budget.disabled = isAny;
+  form.elements.budget.required = !isAny;
+  if (isAny) form.elements.budget.value = '';
+  else if (!form.elements.budget.value) form.elements.budget.value = 500;
 }
 
 function fillForm() {
   const form = byId('pf-form');
   form.elements.city.value = profile.city;
   form.elements.diet.value = profile.diet;
-  form.elements.budget.value = profile.budget;
+  form.elements.budget.value = profile.budget ?? '';
+  syncBudgetToggle(profile.budget == null);
   form.elements.allergens.value = (profile.allergens ?? []).join(', ');
   form.elements.address.value = profile.address?.label ?? '';
   form.elements.lat.value = profile.address?.lat ?? '';
@@ -289,6 +301,21 @@ for (const btn of document.querySelectorAll('.pf-nav-btn')) {
   });
 }
 
+byId('pf-budget-any').addEventListener('change', event => {
+  syncBudgetToggle(event.currentTarget.checked);
+});
+
+byId('pf-form').elements.city.addEventListener('change', event => {
+  const form = byId('pf-form');
+  const nextCity = event.currentTarget.value;
+  const currentLabel = form.elements.address.value.trim();
+  if (!currentLabel || /\bcity center$/i.test(currentLabel)) {
+    form.elements.address.value = `${nextCity} city center`;
+    form.elements.lat.value = '';
+    form.elements.lng.value = '';
+  }
+});
+
 byId('pf-form').addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -306,12 +333,13 @@ byId('pf-form').addEventListener('submit', async event => {
       ? cities[city]
       : [Number(rawLat), Number(rawLng)];
     const allergens = form.elements.allergens.value.split(',').map(v => v.trim()).filter(Boolean);
+    const budget = byId('pf-budget-any').checked ? null : Number(form.elements.budget.value);
     profile = await json('/profile', {
       method: 'PATCH',
       body: {
         city,
         diet: form.elements.diet.value,
-        budget: Number(form.elements.budget.value),
+        budget,
         allergens,
         address: { label: form.elements.address.value.trim(), lat: coords[0], lng: coords[1] },
       },
