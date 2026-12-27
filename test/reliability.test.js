@@ -134,3 +134,39 @@ test('Hinglish safety limits parse budget, spice, sweet reset, and allergen excl
   assert.equal(lifted.diet, 'veg');
   assert.deepEqual(lifted.exclude_allergens, ['peanut']);
 });
+
+test('clearing budget in Genie also clears persisted cart max_total and removes ₹remaining cap in follow-up search', async () => {
+  const ctx = await setup();
+  try {
+    const first = await ctx.req('/cart/items', { method: 'POST', token: ctx.token, body: { dish_id: 'D0001', quantity: 1 } });
+    const itemPrice = first.data.total;
+    const capped = await ctx.req('/cart/items', {
+      method: 'PUT', token: ctx.token,
+      body: { dish_id: 'D0001', quantity: 1, max_total: itemPrice + 27 },
+    });
+    assert.equal(capped.status, 200);
+    assert.equal(capped.data.max_total, itemPrice + 27);
+
+    const chat = async message => {
+      const res = await fetch(`http://127.0.0.1:${ctx.server.address().port}/api/genie/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ctx.token}` },
+        body: JSON.stringify({ message }),
+      });
+      assert.equal(res.status, 200);
+      return await res.text();
+    };
+
+    const clearText = await chat('suggest something above cart value');
+    assert.match(clearText, /cleared your budget limit/i);
+
+    const afterClear = await ctx.req('/cart', { token: ctx.token });
+    assert.equal(afterClear.data.max_total, null);
+
+    const followUp = await chat('desserts');
+    assert.doesNotMatch(followUp, /₹27 remaining/i);
+    assert.doesNotMatch(followUp, /fits the ₹/i);
+  } finally {
+    await ctx.close();
+  }
+});

@@ -6,7 +6,7 @@ const rankings = [
   ['Highest dish rating', (a, b) => b.rating - a.rating],
 ];
 
-export async function compareMeals(call, user, limits, subject, alternatives = false) {
+export async function compareMeals(call, user, limits, subject, alternatives = false, budgetCleared = false) {
   const { result: cart, error } = await call('view_cart');
   if (error) return { message: error.message };
   if (alternatives && cart.items.length > 1) {
@@ -14,12 +14,13 @@ export async function compareMeals(call, user, limits, subject, alternatives = f
   }
   const replacing = alternatives ? cart.items[0] : null;
   const cap = Math.min(limits.max_total ?? Infinity, cart.max_total ?? Infinity);
-  const maxTotal = Number.isFinite(cap) ? cap : Math.max(user.budget, cart.total);
-  const remaining = maxTotal - cart.total + (replacing?.subtotal ?? 0);
-  if (remaining < 1) return { message: 'There’s no room left in your cart budget. Would you like to change the cart first?' };
+  const unlimited = budgetCleared && !Number.isFinite(cap);
+  const maxTotal = Number.isFinite(cap) ? cap : unlimited ? null : Math.max(user.budget, cart.total);
+  const remaining = maxTotal === null ? null : maxTotal - cart.total + (replacing?.subtotal ?? 0);
+  if (remaining !== null && remaining < 1) return { message: 'There’s no room left in your cart budget. Would you like to change the cart first?' };
 
   const filters = guardedArgs('get_menu', {}, limits);
-  filters.max_price = Math.floor(remaining / (replacing?.quantity ?? 1));
+  if (remaining !== null) filters.max_price = Math.floor(remaining / (replacing?.quantity ?? 1));
   const search = await call('search_restaurants', { ...filters, ...subject });
   if (search.error) return { message: search.error.message };
   const restaurants = search.result.restaurants.filter(r => replacing || !cart.restaurant_id || r.id === cart.restaurant_id);
@@ -35,8 +36,18 @@ export async function compareMeals(call, user, limits, subject, alternatives = f
     }
   }
   if (!candidates.length) {
-    if (replacing) return { message: `I found no ${subject.dish || 'other dish'} to replace ${replacing.name} within ₹${remaining} for ${replacing.quantity} serving(s) and your current filters. Your cart is unchanged.` };
-    return { message: `No matching dish fits the ₹${remaining} remaining${cart.restaurant_id ? ' at your cart’s restaurant' : ''}. Would you like to change the dish or budget?` };
+    if (replacing) {
+      return {
+        message: remaining === null
+          ? `I found no ${subject.dish || 'other dish'} to replace ${replacing.name} for your current filters. Your cart is unchanged.`
+          : `I found no ${subject.dish || 'other dish'} to replace ${replacing.name} within ₹${remaining} for ${replacing.quantity} serving(s) and your current filters. Your cart is unchanged.`,
+      };
+    }
+    return {
+      message: remaining === null
+        ? `No matching dish found${cart.restaurant_id ? ' at your cart’s restaurant' : ''} for your current filters. Would you like to try a different dish or clear your cart?`
+        : `No matching dish fits the ₹${remaining} remaining${cart.restaurant_id ? ' at your cart’s restaurant' : ''}. Would you like to change the dish or budget?`,
+    };
   }
 
   const winners = new Map();

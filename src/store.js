@@ -515,6 +515,13 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       invalidateCheckout(user.id);
       return loadCart(user);
     }),
+    clearCartBudget: user => transaction(() => {
+      const current = get('SELECT max_total FROM carts WHERE user_id = ?', user.id);
+      if (!current || current.max_total === null) return loadCart(user);
+      run('UPDATE carts SET max_total = NULL, version = version + 1 WHERE user_id = ?', user.id);
+      invalidateCheckout(user.id);
+      return loadCart(user);
+    }),
     changeCart,
     previewOrder,
     placeOrder,

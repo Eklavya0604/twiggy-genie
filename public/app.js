@@ -444,7 +444,13 @@ function showComparison(data) {
   const card = element('section', undefined, 'comparison');
   card.append(element('p', 'MENU COMPARISON', 'eyebrow'), element('h3', 'Which trade-off works for you?'));
   const scope = `${data.dish_count} matching dishes across ${data.restaurant_count} open restaurants in ${data.city}.`;
-  const budget = data.replacing
+  const budget = data.remaining == null
+    ? data.replacing
+      ? `Alternatives to ${data.replacing.quantity} × ${data.replacing.name} with no budget cap.`
+      : data.cart_total
+      ? `No budget cap (current cart ${money(data.cart_total)}).`
+      : 'No budget cap for one serving.'
+    : data.replacing
     ? `Alternatives to ${data.replacing.quantity} × ${data.replacing.name}, within ${money(data.remaining)} for the replacement.`
     : data.cart_total
     ? `${money(data.remaining)} available after your ${money(data.cart_total)} cart.`

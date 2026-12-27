@@ -90,7 +90,7 @@ function publishPreview(state, result, send, reconfirm = false) {
   }
 }
 
-async function chatTurn({ client, model, message, reply_to, user, state, send, signal, now, authorize }) {
+async function chatTurn({ client, model, message, reply_to, user, state, send, signal, now, authorize, clearCartBudget }) {
   const hinglish = {
     'mera usual': 'my usual', 'mera usual order karo': 'order my usual',
     'do kar do': 'make it two', 'kuch aur': 'any other option',
@@ -159,7 +159,8 @@ async function chatTurn({ client, model, message, reply_to, user, state, send, s
     state.pending = null;
     state.alternatives = false;
     await editCart({
-      dish_id: dish.id, max_total: choice.maxTotal,
+      dish_id: dish.id,
+      ...(choice.maxTotal != null && { max_total: choice.maxTotal }),
       ...(choice.replacing ? { mode: 'replace', replace_dish_id: choice.replacing.id } : { quantity: 1 }),
     });
     return;
@@ -188,6 +189,7 @@ async function chatTurn({ client, model, message, reply_to, user, state, send, s
       send('cart', (await call('view_cart')).result);
       state.history.push({ role: 'assistant', content: `Order ${result.order.id} was placed.` });
       state.limits = {};
+      state.budgetCleared = false;
     }
     return;
   }
@@ -195,8 +197,15 @@ async function chatTurn({ client, model, message, reply_to, user, state, send, s
   state.pending = null;
   const clearedBudget = /\b(?:no budget|any budget|remove budget|ignore budget|clear budget|raise budget|increase budget|above (?:the )?cart value|no price limit|budget nahi)\b/i.test(message);
   state.limits = updateLimits(state.limits, message);
+  if (clearedBudget && state.limits.max_total === undefined) {
+    state.budgetCleared = true;
+    const cleared = clearCartBudget?.();
+    if (cleared) send('cart', cleared);
+  } else if (state.limits.max_total !== undefined) {
+    state.budgetCleared = false;
+  }
   if (clearedBudget && !/\b(?:compare|order|find|show|get me|spicy|sweet|dessert)\b/i.test(message)) {
-    send('delta', { text: 'Okay, I cleared your chat budget limit (your diet and allergen protections stay active). What dish should I look for?' });
+    send('delta', { text: 'Okay, I cleared your budget limit for this chat and cart (your diet and allergen protections stay active). What dish should I look for?' });
     return;
   }
   if (/^(?:suggest|recommend) (?:a meal|something) for (?:right )?now[?.! ]*$/i.test(message)) {
@@ -207,13 +216,6 @@ async function chatTurn({ client, model, message, reply_to, user, state, send, s
     message = `Compare ${meal[1]}`;
   }
   const usual = /^(?:(order|get me|what is|what['’]s|show)\s+)?(?:my|the|your) usual(?: from (.{1,100}?))?[?!. ]*$/i.exec(message);
-  if (/^(?:clear|empty|reset|remove everything from)\s+(?:my\s+|the\s+)?cart[?!. ]*$/i.test(message)) {
-    const { result, error } = await call('clear_cart');
-    if (error) { send('delta', { text: error.message }); return; }
-    send('cart', result);
-    send('delta', { text: 'Your cart is now empty. What would you like to order next?' });
-    return;
-  }
   if (/^(?:clear|empty|reset|remove everything from)\s+(?:my\s+|the\s+)?cart[?!. ]*$/i.test(message)) {
     const { result, error } = await call('clear_cart');
     if (error) { send('delta', { text: error.message }); return; }
@@ -259,7 +261,7 @@ async function chatTurn({ client, model, message, reply_to, user, state, send, s
   }
   if (/^compare\b/i.test(message) || state.alternatives) {
     const subject = wantsAlternatives ? {} : comparisonFilters(message);
-    const comparison = await compareMeals(call, user, state.limits, subject, state.alternatives);
+    const comparison = await compareMeals(call, user, state.limits, subject, state.alternatives, Boolean(state.budgetCleared));
     if (comparison.message) send('delta', { text: comparison.message });
     else {
       const replyTo = randomUUID();
@@ -510,7 +512,10 @@ export function genieHandler(store, model, now = Date.now) {
           throw new CommerceError(401, 'SESSION_CHANGED', 'Session or profile changed. Refresh before continuing.');
         }
       };
-      await chatTurn({ ...input, client, model, user: req.user, state, send, signal, now, authorize });
+      await chatTurn({
+        ...input, client, model, user: req.user, state, send, signal, now, authorize,
+        clearCartBudget: () => store.clearCartBudget(req.user),
+      });
     } catch (error) {
       if (!(error instanceof CommerceError)) {
         console.error('Genie turn failed:', error?.status ?? error?.code ?? error?.name ?? 'ERROR', String(error?.message ?? error).slice(0, 220));
@@ -527,7 +532,7 @@ export function genieHandler(store, model, now = Date.now) {
       finally {
         try {
           if (turn) store.finishTurn(input.conversation_id, turn.turnId, answer.trim() || 'Reply interrupted. Check your cart before retrying.', {
-            limits: state.limits, lastOrder: state.lastOrder, alternatives: state.alternatives,
+            limits: state.limits, lastOrder: state.lastOrder, alternatives: state.alternatives, budgetCleared: Boolean(state.budgetCleared),
           });
           send('done', {});
         } finally {
