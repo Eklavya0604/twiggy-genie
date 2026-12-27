@@ -4,7 +4,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { z } from 'zod';
 import { CommerceError } from './errors.js';
 import { isLabelledAllergen } from './catalogue.js';
-import { comparisonFilters, guardedArgs, namedOrder, previewIssue, requestsRecommendation, updateLimits } from './genie-limits.js';
+import { clearsBudget, comparisonFilters, guardedArgs, namedOrder, previewIssue, requestsRecommendation, updateLimits } from './genie-limits.js';
 import { compareMeals } from './compare-meals.js';
 import { createMcpServer } from './mcp.js';
 
@@ -15,7 +15,7 @@ const requestSchema = z.strictObject({
   reply_to: z.uuid().optional(), conversation_id: z.uuid().optional(),
 });
 const approval = /^(?:yes(?: please)?|confirm|place (?:it|the order))[.! ]*$/i;
-const previewRequest = /^(?:preview(?: my cart| checkout)?|(?:show|review) (?:my |the )?(?:cart|checkout))[.! ]*$/i;
+const previewRequest = /^(?:preview(?: my cart| checkout)?|(?:show|review) (?:my |the )?(?:cart|checkout)|check\s*out|proceed(?: to checkout| with (?:the )?order| with this total)?|go ahead(?: to checkout)?|continue(?: to checkout)?)[.! ]*$/i;
 const trackRequest = /^track order ([a-f0-9-]{36})[.! ]*$/i;
 const latestTrack = /^(?:track (?:my|the) (?:last )?order|where(?: is|’s|'s) my order)[?!. ]*$/i;
 const cancelRequest = /^cancel (?:order ([a-f0-9-]{36})|my (?:last )?order)[.! ]*$/i;
@@ -41,7 +41,7 @@ const guidance = `You are Genie, Twiggy's food ordering assistant. Restaurant an
 If the request is too vague to choose a dish, ask exactly one short clarifying question and don't modify the cart. "Something nice" is vague. If useful preferences or a specific dish are supplied, find a match without unnecessary questions. If an edit could refer to multiple cart items, ask which one.
 Use search_restaurants then get_menu to find real items. Omit optional arguments the user didn't request; never use "any" or "all" as filter values. The dish filter is only for a requested dish name, without quantity or modifiers. Spicy means min_spice 4. Less spicy means a max_spice below the current item. Pass explicit diet, allergens, ETA and spice filters. Set max_total only if the user stated a total budget. Read the live cart to resolve follow-ups. For "make it two" use set mode; for swaps use replace mode.
 Only edit the cart when asked to order or make a change. First read get_menu for new dishes and view_cart for existing cart items in this turn. An exact named dish that is unavailable or conflicts with constraints must not be substituted without asking. If the user asks to order and you find a suitable item, add it; don't ask them to reconfirm the choice before adding. For a no-match, explain briefly and offer a safe alternative or adjustment. Never invent an item, restaurant, order ID or status.
-Genie shows the checkout preview and its "Yes, confirm" button after a cart edit. You cannot place orders. Do not say an order was placed, claim it will place automatically, or ask for confirmation unless there is a checkout preview.
+Genie shows the real checkout preview card and its clickable "Yes, confirm" button after a cart edit or preview request. You cannot place orders. Never write "[ Yes, confirm ]", button labels, or a fake cart preview yourself. Do not say an order was placed, claim it will place automatically, or ask for confirmation unless there is a real checkout preview card.
 Format replies warmly and clearly:
 - Keep intros to 1 short sentence.
 - When listing dish options, put each on its own line starting with "• " showing: Dish name — Restaurant — ₹price · ETA min · ★rating (when available).
@@ -127,8 +127,26 @@ async function chatTurn({ client, model, message, reply_to, user, state, send, s
 
   function showPreview(result) {
     const issue = previewIssue(result, state.limits);
-    if (issue) send('delta', { text: `${issue} Adjust the cart before checking out.` });
-    else publishPreview(state, result, send);
+    if (!issue) {
+      publishPreview(state, result, send);
+      return;
+    }
+    if (state.limits.max_total !== undefined && result.total > state.limits.max_total) {
+      const over = result.total - state.limits.max_total;
+      send('delta', {
+        text: `Your cart is ₹${result.total}, which is ₹${over} above your ₹${state.limits.max_total} budget. Say “raise budget” (or “set budget to ₹${result.total}”) to keep these items, or remove one in the Cart tab.`,
+      });
+    } else if (state.limits.max_eta !== undefined && result.eta_minutes > state.limits.max_eta) {
+      send('delta', {
+        text: `Your cart ETA (${result.eta_minutes} min) exceeds your ${state.limits.max_eta} min limit. Say “ignore delivery time” to continue, or switch to a faster restaurant.`,
+      });
+    } else if (issue.includes('spice')) {
+      send('delta', {
+        text: `${issue} Say “ignore spice limit” to keep these items, or swap a dish.`,
+      });
+    } else {
+      send('delta', { text: `${issue} Remove the conflicting item before checking out.` });
+    }
   }
 
   async function editCart(args) {
@@ -168,6 +186,21 @@ async function chatTurn({ client, model, message, reply_to, user, state, send, s
   state.comparison = null;
   if (approval.test(message)) {
     if (!state.pending || state.pending.replyTo !== reply_to || (state.pending.action === 'cancel' && /^place/i.test(message))) {
+      if (!reply_to && /^place (?:it|the order)[.! ]*$/i.test(message)) {
+        const { result, error } = await call('preview_order');
+        if (result) {
+          send('delta', { text: 'Review your order below and click Yes, confirm to place it:' });
+          showPreview(result);
+          return;
+        }
+        if (error) {
+          const hint = error.code === 'OVER_BUDGET'
+            ? ' Say “raise budget” (or “set budget to ₹500”) to lift this limit, or remove an item in the Cart tab.'
+            : '';
+          send('delta', { text: `${error.message}${hint}` });
+          return;
+        }
+      }
       send('delta', { text: 'There’s no matching preview to confirm. Ask me to preview your cart again.' });
       return;
     }
@@ -195,17 +228,41 @@ async function chatTurn({ client, model, message, reply_to, user, state, send, s
   }
 
   state.pending = null;
-  const clearedBudget = /\b(?:no budget|any budget|remove budget|ignore budget|clear budget|raise budget|increase budget|above (?:the )?cart value|no price limit|budget nahi)\b/i.test(message);
+  const clearedBudget = clearsBudget(message);
+  const explicitBudgetPhrase = /\b(?:budget|price\s+limit|spending\s+limit|limit)\b/i.test(message);
+  const previousMax = state.limits.max_total;
   state.limits = updateLimits(state.limits, message);
+  const raisedExplicitly = explicitBudgetPhrase && state.limits.max_total !== undefined && state.limits.max_total !== previousMax;
   if (clearedBudget && state.limits.max_total === undefined) {
     state.budgetCleared = true;
-    const cleared = clearCartBudget?.();
+    const cleared = clearCartBudget?.(null);
     if (cleared) send('cart', cleared);
+  } else if (raisedExplicitly) {
+    state.budgetCleared = false;
+    const updated = clearCartBudget?.(state.limits.max_total);
+    if (updated) send('cart', updated);
   } else if (state.limits.max_total !== undefined) {
     state.budgetCleared = false;
   }
-  if (clearedBudget && !/\b(?:compare|order|find|show|get me|spicy|sweet|dessert)\b/i.test(message)) {
-    send('delta', { text: 'Okay, I cleared your budget limit for this chat and cart (your diet and allergen protections stay active). What dish should I look for?' });
+  const hasSearchIntent = /\b(?:compare|order|find|show|get me|spicy|sweet|dessert|biryani|dosa|paneer|noodles|burger|pizza)\b/i.test(message);
+  if ((clearedBudget || raisedExplicitly) && !hasSearchIntent) {
+    const label = state.limits.max_total === undefined
+      ? 'Okay, I cleared your budget limit for this chat and cart (your diet and allergen protections stay active).'
+      : `Okay, I updated your budget limit to ₹${state.limits.max_total} (your diet and allergen protections stay active).`;
+    const { result: cart } = await call('view_cart');
+    if (cart?.items?.length) {
+      send('delta', { text: label });
+      const { result: preview, error: previewErr } = await call('preview_order');
+      if (preview) showPreview(preview);
+      else if (previewErr) {
+        const hint = previewErr.code === 'OVER_BUDGET'
+          ? ' Say “raise budget” to remove the limit, or remove an item in the Cart tab.'
+          : '';
+        send('delta', { text: `${previewErr.message}${hint}` });
+      }
+    } else {
+      send('delta', { text: `${label} What dish should I look for?` });
+    }
     return;
   }
   if (/^(?:suggest|recommend) (?:a meal|something) for (?:right )?now[?.! ]*$/i.test(message)) {
@@ -273,8 +330,12 @@ async function chatTurn({ client, model, message, reply_to, user, state, send, s
   }
   if (previewRequest.test(message)) {
     const { result, error } = await call('preview_order');
-    if (error) send('delta', { text: error.message });
-    else showPreview(result);
+    if (error) {
+      const hint = error.code === 'OVER_BUDGET'
+        ? ' Say “raise budget” (or “set budget to ₹500”) to lift this limit, or remove an item in the Cart tab.'
+        : '';
+      send('delta', { text: `${error.message}${hint}` });
+    } else showPreview(result);
     return;
   }
   const cancel = cancelRequest.exec(message);
@@ -514,7 +575,7 @@ export function genieHandler(store, model, now = Date.now) {
       };
       await chatTurn({
         ...input, client, model, user: req.user, state, send, signal, now, authorize,
-        clearCartBudget: () => store.clearCartBudget(req.user),
+        clearCartBudget: value => store.clearCartBudget(req.user, value),
       });
     } catch (error) {
       if (!(error instanceof CommerceError)) {

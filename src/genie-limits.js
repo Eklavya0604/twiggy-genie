@@ -16,9 +16,16 @@ const excludedList = new RegExp(
 );
 const hinglishExcluded = new RegExp(`\\b(${allergenToken})\\s+(?:mat|nahi|bilkul\\s+mat|bilkul\\s+nahi)\\b`, 'gi');
 const excludedSuffix = new RegExp(`\\b${allergenToken}[ -]+(?:free|allergy)\\b`, 'gi');
-const pricePhrase = /\b(under|below|less than|at most|up to|budget(?: of| is|:)?|within)\s*(?:₹|rs\.?\s*|inr\s*)?\s*(\d+(?:,\d{2,3})*(?:\.\d{1,2})?)\b(?![,.]\d)(?!\s*(?:minutes?|mins?|hours?|hrs?|calories?|grams?|km)\b)/i;
+const pricePhrase = /\b(under|below|less than|at most|up to|budget(?:\s+(?:of|is|to|at|:))?|within)\s*(?:₹|rs\.?\s*|inr\s*)?\s*(\d+(?:,\d{2,3})*(?:\.\d{1,2})?)\b(?![,.]\d)(?!\s*(?:minutes?|mins?|hours?|hrs?|calories?|grams?|km)\b)/i;
 const hinglishPricePhrase = /(?:₹|rs\.?\s*|inr\s*)?\s*(\d+(?:,\d{2,3})*)\s*(ke andar|se kam|tak)\b/i;
 const etaPhrase = /\b(?:that arrives\s+)?(?:within|in|under|up to|at most)\s*(\d{1,3})\s*(?:minutes?|mins?)\b/i;
+const clearBudgetPattern = /\b(?:no|any|remove|ignore|clear|raise|increase|lift|drop|reset|forget|bump|extend|adjust|up)\s+(?:(?:my|the|this|chat|cart)\s+)?(?:budget|price\s+limit|spending\s+limit|limit)\b|\b(?:above\s+(?:the\s+)?cart(?:\s+value|\s+total)?|budget\s+(?:nahi|hata\s*do|badha\s*do|hatado|badhado|remove|clear|off)|no\s+price\s+limit|(?:proceed|fine|ok(?:ay)?)\s+with\s+(?:this\s+total|it|₹?\s*\d+))\b/i;
+const clearEtaPattern = /\b(?:no|any|remove|ignore|clear|drop|reset)\s+(?:(?:my|the|this)\s+)?(?:delivery\s+time|time\s+limit|eta(?:\s+limit)?)\b/i;
+const clearSpicePattern = /\b(?:no|any|remove|ignore|clear|drop|reset)\s+(?:(?:my|the|this)\s+)?spice(?:\s+(?:limit|level|filter))?\b/i;
+
+export const clearsBudget = text => clearBudgetPattern.test(text);
+export const clearsEta = text => clearEtaPattern.test(text);
+export const clearsSpice = text => clearSpicePattern.test(text);
 
 function withoutLimitPhrases(text) {
   return text.replace(pricePhrase, '').replace(etaPhrase, '')
@@ -65,8 +72,11 @@ export function namedOrder(text) {
 // shortcut: freeze common literal constraints in code; the model handles other wording.
 export function updateLimits(previous, text) {
   const limits = { ...previous };
-  if (/\b(?:no budget|any budget|remove budget|ignore budget|clear budget|raise budget|increase budget|above (?:the )?cart value|no price limit|budget nahi)\b/i.test(text)) {
-    delete limits.max_total;
+  if (clearsBudget(text)) delete limits.max_total;
+  if (clearsEta(text)) delete limits.max_eta;
+  if (clearsSpice(text)) {
+    delete limits.min_spice;
+    delete limits.max_spice;
   }
   const amount = text.match(pricePhrase);
   const hinglishAmount = !amount && text.match(hinglishPricePhrase);

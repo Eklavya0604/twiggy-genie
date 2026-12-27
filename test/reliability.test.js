@@ -271,3 +271,52 @@ test('cross-city stale coordinates snap back to active city center so ETAs stay 
     await ctx.close();
   }
 });
+
+test('Genie handles increase/set budget, proceed, and place the order without dead-end loops', async () => {
+  const ctx = await setup();
+  try {
+    const added = await ctx.req('/cart/items', { method: 'POST', token: ctx.token, body: { dish_id: 'D0001', quantity: 1 } });
+    assert.equal(added.status, 200);
+    const total = added.data.total;
+
+    const chat = async (message, reply_to) => {
+      const res = await fetch(`http://127.0.0.1:${ctx.server.address().port}/api/genie/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ctx.token}` },
+        body: JSON.stringify({ message, ...(reply_to && { reply_to }) }),
+      });
+      assert.equal(res.status, 200);
+      return await res.text();
+    };
+
+    const capped = await chat('budget 200');
+    assert.match(capped, /exceeds ₹200.*raise budget/i);
+    assert.doesNotMatch(capped, /event: preview/);
+
+    const raised = await chat('increase the Budget Accordingly then');
+    assert.match(raised, /cleared your budget limit/i);
+    assert.match(raised, /event: preview/);
+    assert.equal((await ctx.req('/cart', { token: ctx.token })).data.max_total, null);
+
+    const setCap = await chat(`set budget to ₹${total + 100}`);
+    assert.match(setCap, /updated your budget limit/i);
+    assert.match(setCap, /event: preview/);
+    assert.equal((await ctx.req('/cart', { token: ctx.token })).data.max_total, total + 100);
+
+    const proceed = await chat('proceed');
+    assert.match(proceed, /event: preview/);
+    assert.doesNotMatch(proceed, /event: order/);
+
+    const placeNoPreview = await chat('place the order');
+    assert.match(placeNoPreview, /event: preview/);
+    assert.doesNotMatch(placeNoPreview, /event: order/);
+
+    const etaCleared = updateLimits({ diet: 'veg', exclude_allergens: ['peanut'], max_eta: 20, min_spice: 4 }, 'ignore delivery time, any spice');
+    assert.equal(etaCleared.max_eta, undefined);
+    assert.equal(etaCleared.min_spice, undefined);
+    assert.equal(etaCleared.diet, 'veg');
+    assert.deepEqual(etaCleared.exclude_allergens, ['peanut']);
+  } finally {
+    await ctx.close();
+  }
+});
