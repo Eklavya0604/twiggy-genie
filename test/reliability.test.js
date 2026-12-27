@@ -128,4 +128,9 @@ test('Hinglish safety limits parse budget, spice, sweet reset, and allergen excl
   assert.equal(sweet.max_total, 199);
   assert.equal(sweet.diet, 'veg');
   assert.deepEqual(sweet.exclude_allergens, ['peanut']);
+
+  const lifted = updateLimits(sweet, 'above the Cart value');
+  assert.equal(lifted.max_total, undefined);
+  assert.equal(lifted.diet, 'veg');
+  assert.deepEqual(lifted.exclude_allergens, ['peanut']);
 });

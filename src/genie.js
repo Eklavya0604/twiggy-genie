@@ -193,7 +193,12 @@ async function chatTurn({ client, model, message, reply_to, user, state, send, s
   }
 
   state.pending = null;
+  const clearedBudget = /\b(?:no budget|any budget|remove budget|ignore budget|clear budget|raise budget|increase budget|above (?:the )?cart value|no price limit|budget nahi)\b/i.test(message);
   state.limits = updateLimits(state.limits, message);
+  if (clearedBudget && !/\b(?:compare|order|find|show|get me|spicy|sweet|dessert)\b/i.test(message)) {
+    send('delta', { text: 'Okay, I cleared your chat budget limit (your diet and allergen protections stay active). What dish should I look for?' });
+    return;
+  }
   if (/^(?:suggest|recommend) (?:a meal|something) for (?:right )?now[?.! ]*$/i.test(message)) {
     const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hourCycle: 'h23' }).format(now()));
     const meal = hour < 11 ? ['breakfast', 'South Indian'] : hour < 16 ? ['lunch', 'Healthy']
@@ -507,8 +512,15 @@ export function genieHandler(store, model, now = Date.now) {
       };
       await chatTurn({ ...input, client, model, user: req.user, state, send, signal, now, authorize });
     } catch (error) {
+      if (!(error instanceof CommerceError)) {
+        console.error('Genie turn failed:', error?.status ?? error?.code ?? error?.name ?? 'ERROR', String(error?.message ?? error).slice(0, 220));
+      }
       if (!controller.signal.aborted) {
-        send('error', { message: error instanceof CommerceError ? error.message : 'Genie couldn’t finish. Check your cart before trying again.' });
+        send('error', {
+          message: error instanceof CommerceError
+            ? error.message
+            : 'Genie couldn’t reach the AI right now. Check your cart, or try instant shortcuts like "Compare meals", "Spicy under ₹300", "My usual", "Preview my cart", "Clear cart", or browse the Menu tab.',
+        });
       }
     } finally {
       try { await client.close(); }

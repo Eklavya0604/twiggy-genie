@@ -65,6 +65,9 @@ export function namedOrder(text) {
 // shortcut: freeze common literal constraints in code; the model handles other wording.
 export function updateLimits(previous, text) {
   const limits = { ...previous };
+  if (/\b(?:no budget|any budget|remove budget|ignore budget|clear budget|raise budget|increase budget|above (?:the )?cart value|no price limit|budget nahi)\b/i.test(text)) {
+    delete limits.max_total;
+  }
   const amount = text.match(pricePhrase);
   const hinglishAmount = !amount && text.match(hinglishPricePhrase);
   const rupees = amount ? Number(amount[2].replaceAll(',', ''))
