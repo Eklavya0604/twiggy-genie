@@ -13,6 +13,7 @@ const restaurant = z.strictObject({
   is_open: z.boolean(), open_hours: z.string(), price_band: z.number().int(),
 });
 const restaurantMatch = restaurant.extend({
+  distance_km: z.number().optional(),
   min_eta_minutes: z.number().int(), min_price: z.number().int(), matching_dishes: z.number().int(),
 });
 const dish = z.strictObject({
@@ -33,6 +34,9 @@ const cart = z.strictObject({
   max_total: z.number().int().nullable(),
   currency: z.literal('INR'),
   version: z.number().int().optional(),
+  fulfillment_mode: z.enum(['DELIVERY', 'DINE_IN']).optional(),
+  dine_in_at: z.string().nullable().optional(),
+  party_size: z.number().int().nullable().optional(),
 });
 const checkout = cart.extend({ address: schemas.address, eta_minutes: z.number().int() });
 const confirmation = {
@@ -48,11 +52,23 @@ const paymentSummary = z.strictObject({
   instrument_label: z.string().nullable().optional(),
   updated_at: z.iso.datetime().optional(),
 });
+const deliveryAgentSummary = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  phone: z.string().nullable().optional(),
+  city: z.string(),
+  lat: z.number(),
+  lng: z.number(),
+  distance_km: z.number(),
+  status: z.enum(['ACCEPTED', 'PICKED_UP', 'OUT_FOR_DELIVERY', 'DELIVERED']),
+  updated_at: z.iso.datetime(),
+});
 const order = checkout.extend({
   id: schemas.orderId,
   placed_at: z.iso.datetime(),
   status: z.enum(['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED']),
   payment: paymentSummary.optional(),
+  delivery_agent: deliveryAgentSummary.optional(),
 });
 // MCP expects a top-level object schema, including when success has two shapes.
 const placeResult = checkout.extend(confirmation).partial().extend({
@@ -80,7 +96,7 @@ const changeCartInput = schemas.editItem.extend({
 const tools = [
   {
     name: 'search_restaurants',
-    description: 'Step 1 for discovery: find open restaurants in the user’s active city with dishes matching their saved diet/allergens plus optional cuisine, spice (0-5), max_price (per dish in INR), and max_eta (minutes). Results are sorted fastest-first then highest-rated. Next, call get_menu with a returned restaurant id.',
+    description: 'Step 1 for discovery: find open restaurants in the user’s active city with dishes matching their saved diet/allergens plus optional cuisine, spice (0-5), max_price (per dish in INR), max_eta (minutes), and sort_by ("eta", "rating", or "distance" — ideal for Dine-In). Returns distance_km too. Next, call get_menu with a returned restaurant id.',
     inputSchema: schemas.search,
     outputSchema: z.strictObject({ restaurants: z.array(restaurantMatch) }),
     annotations: { readOnlyHint: true },
@@ -111,6 +127,13 @@ const tools = [
     outputSchema: cart,
     annotations: { destructiveHint: true, idempotentHint: true },
     run: (store, user) => store.clearCart(user),
+  },
+  {
+    name: 'set_fulfillment',
+    description: 'Switch the cart between DELIVERY and DINE_IN pre-order. For DINE_IN, provide an exact future ISO dine_in_at timestamp (at least 10 minutes ahead, within 7 days) and optional party_size (1–20). Invalidates any pending preview.',
+    inputSchema: schemas.fulfillment,
+    outputSchema: cart,
+    run: (store, user, args) => store.setCartFulfillment(user, args),
   },
   {
     name: 'view_cart',

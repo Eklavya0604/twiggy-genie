@@ -182,6 +182,9 @@ async function loadOrders() {
         ? `${order.payment.method} · ${order.payment.status}`
         : 'Pay on Delivery';
       card.append(element('p', `${order.eta_minutes} min ETA · ${payLabel} · ${new Date(order.placed_at).toLocaleString()}`, 'muted fine'));
+      if (order.delivery_agent) {
+        card.append(element('p', `🛵 Partner: ${order.delivery_agent.name} · ${order.delivery_agent.distance_km} km${order.delivery_agent.phone ? ` · ${order.delivery_agent.phone}` : ''}`, 'fine'));
+      }
       const actions = element('div', undefined, 'account-actions');
       const inv = element('a', 'View invoice', 'quiet invoice-link');
       inv.href = `/api/orders/${order.id}/invoice`;

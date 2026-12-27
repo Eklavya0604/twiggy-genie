@@ -22,7 +22,7 @@ const menus = Map.groupBy(dishes, dish => dish.restaurant_id);
 
 const MAX_CITY_RADIUS_KM = 60;
 
-function haversineKm(aLat, aLng, bLat, bLng) {
+export function haversineKm(aLat, aLng, bLat, bLng) {
   const radians = degrees => degrees * Math.PI / 180;
   const lat1 = radians(aLat);
   const lat2 = radians(bLat);
@@ -109,6 +109,7 @@ export function getMenu(user, id, filters) {
 }
 
 export function searchRestaurants(user, filters) {
+  const delivery = normalizeCityAddress(user.city, user.address);
   const results = [];
   for (const restaurant of restaurants.values()) {
     if (restaurant.city !== user.city || !restaurant.is_open
@@ -117,12 +118,20 @@ export function searchRestaurants(user, filters) {
 
     const matching = menuDishes(restaurant, user, filters);
     if (!matching.length) continue;
+    const distance_km = Number(haversineKm(restaurant.lat, restaurant.lng, delivery.lat, delivery.lng).toFixed(1));
     results.push({
       ...restaurant,
+      distance_km,
       min_eta_minutes: Math.min(...matching.map(dish => dish.eta_minutes)),
       min_price: Math.min(...matching.map(dish => dish.price)),
       matching_dishes: matching.length,
     });
   }
-  return { restaurants: results.sort((a, b) => a.min_eta_minutes - b.min_eta_minutes || b.rating - a.rating) };
+  const sortBy = filters.sort_by ?? 'eta';
+  const sorted = results.sort((a, b) => {
+    if (sortBy === 'rating') return b.rating - a.rating || a.distance_km - b.distance_km;
+    if (sortBy === 'distance') return a.distance_km - b.distance_km || b.rating - a.rating;
+    return a.min_eta_minutes - b.min_eta_minutes || b.rating - a.rating;
+  });
+  return { restaurants: sorted };
 }

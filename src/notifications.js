@@ -2,30 +2,68 @@ import { generateVAPIDKeys, sendNotification } from 'web-push';
 
 const STATUS_COPY = {
   PLACED: order => ({
-    title: 'Order placed!',
-    body: `${orderSummary(order)} · ₹${order.total} · ${order.eta_minutes} min ETA.`,
+    title: order.fulfillment_mode === 'DINE_IN' ? 'Dine-in pre-order confirmed!' : 'Order placed!',
+    body: order.fulfillment_mode === 'DINE_IN'
+      ? `${orderSummary(order)} · Table for ${order.party_size ?? 2} at ${order.dine_in_at ? new Date(order.dine_in_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'scheduled time'}.`
+      : `${orderSummary(order)} · ₹${order.total} · ${order.eta_minutes} min ETA.`,
   }),
-  ACCEPTED: order => ({
-    title: 'Restaurant accepted your order',
-    body: `Getting ready: ${orderSummary(order)} (₹${order.total}).`,
-  }),
-  PREPARING: order => ({
-    title: 'Your food is being prepared',
-    body: `Freshly cooking ${orderSummary(order)}.`,
-  }),
-  OUT_FOR_DELIVERY: order => ({
-    title: 'Out for delivery!',
-    body: `${orderSummary(order)} is on the way.`,
-  }),
-  DELIVERED: order => ({
-    title: 'Delivered! Enjoy your meal',
-    body: `${orderSummary(order)} has arrived.`,
-  }),
+  ACCEPTED: order => {
+    const agent = order.delivery_agent;
+    if (agent) {
+      const contact = agent.phone ? ` · Call ${agent.phone}` : '';
+      return {
+        title: `Delivery agent assigned: ${agent.name}`,
+        body: `${agent.name} accepted your order (${agent.distance_km} km away)${contact}.`,
+      };
+    }
+    return {
+      title: 'Restaurant accepted your order',
+      body: `Getting ready: ${orderSummary(order)} (₹${order.total}).`,
+    };
+  },
+  PREPARING: order => {
+    const agent = order.delivery_agent;
+    if (agent?.status === 'PICKED_UP') {
+      return {
+        title: `${agent.name} picked up your order!`,
+        body: `Your delivery agent picked up ${orderSummary(order)}${agent.phone ? ` · Call ${agent.phone}` : ''}.`,
+      };
+    }
+    return {
+      title: 'Your food is being prepared',
+      body: `Freshly cooking ${orderSummary(order)}.`,
+    };
+  },
+  OUT_FOR_DELIVERY: order => {
+    const agent = order.delivery_agent;
+    if (agent) {
+      return {
+        title: `${agent.name} is on the way!`,
+        body: `${orderSummary(order)} is out for delivery${agent.phone ? ` · Call ${agent.phone}` : ''}.`,
+      };
+    }
+    return {
+      title: 'Out for delivery!',
+      body: `${orderSummary(order)} is on the way.`,
+    };
+  },
+  DELIVERED: order => {
+    const agent = order.delivery_agent;
+    return {
+      title: agent ? `Delivered by ${agent.name}!` : 'Delivered! Enjoy your meal',
+      body: `${orderSummary(order)} has arrived.`,
+    };
+  },
   CANCELLED: order => ({
     title: 'Order cancelled',
     body: `Order #${order.id.slice(0, 8)} (₹${order.total}) was cancelled.`,
   }),
 };
+
+function notificationStateKey(order) {
+  const agent = order.delivery_agent;
+  return agent ? `${order.status}:${agent.id}:${agent.status}` : order.status;
+}
 
 function orderSummary(order) {
   const items = order.items ?? [];
@@ -91,9 +129,10 @@ export function createNotificationEngine(store, {
   }
 
   async function notifyOrderStatus(userId, order) {
-    const key = `${order.id}:${order.status}`;
+    const stateKey = notificationStateKey(order);
+    const key = `${order.id}:${stateKey}`;
     if (inFlight.has(key)) return;
-    if (store.lastNotifiedStatus(order.id) === order.status) return;
+    if (store.lastNotifiedStatus(order.id) === stateKey) return;
     const format = STATUS_COPY[order.status];
     if (!format) return;
     if (!store.pushSubscriptionCount(userId)) return;
@@ -108,9 +147,14 @@ export function createNotificationEngine(store, {
         renotify: true,
         icon: '/images/logo.svg',
         badge: '/images/favicon.ico',
-        data: { orderId: order.id, status: order.status, url: '/#orders' },
+        data: {
+          orderId: order.id,
+          status: order.status,
+          ...(order.delivery_agent && { deliveryAgent: { id: order.delivery_agent.id, name: order.delivery_agent.name, phone: order.delivery_agent.phone } }),
+          url: '/#orders',
+        },
       });
-      if (outcome.attempted) store.markOrderNotified(order.id, order.status);
+      if (outcome.attempted) store.markOrderNotified(order.id, stateKey);
     } finally {
       inFlight.delete(key);
     }
@@ -136,7 +180,7 @@ export function createNotificationEngine(store, {
     try {
       const rows = store.activeOrdersForNotification();
       for (const { userId, lastNotifiedStatus, order } of rows) {
-        if (order.status !== lastNotifiedStatus) {
+        if (notificationStateKey(order) !== lastNotifiedStatus) {
           await notifyOrderStatus(userId, order);
         }
       }

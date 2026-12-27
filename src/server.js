@@ -23,6 +23,7 @@ const app = createApp(store, {
   enableEval: process.env.ENABLE_EVAL_TOKEN === 'true',
   trustProxy: Number(process.env.TRUST_PROXY_HOPS ?? 0),
   mcpAllowedOrigins: (process.env.MCP_ALLOWED_ORIGINS ?? '').split(',').map(origin => origin.trim()).filter(Boolean),
+  riderHost: (process.env.RIDER_HOST ?? 'riderstwiggy.adityavaish.dev').trim().toLowerCase(),
   model,
   notifications,
 });

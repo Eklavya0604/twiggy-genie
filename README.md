@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Twiggy Genie is an AI-assisted food ordering web app and MCP server seeded with **120 restaurants and 3,000 dishes across 6 Indian cities** (Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, Pune). It ships with a Commerce REST API, a Streamable HTTP **MCP server** (11 typed tools) with **OAuth 2.1 (PKCE)** and **Continue with Google**, a **multi-provider LLM fallback chain**, a **Demo Online Payment Gateway** alongside **Pay on Delivery**, **zero-signup collaborative shared chat & group cart**, **live weather + IST time-of-day suggestions**, **Web Push mobile alerts**, and **Neon PostgreSQL snapshot sync**.
+Twiggy Genie is an AI-assisted food ordering web app and MCP server seeded with **120 restaurants and 3,000 dishes across 6 Indian cities** (Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, Pune). It ships with a Commerce REST API, a Streamable HTTP **MCP server** (12 typed tools) with **OAuth 2.1 (PKCE)** and **Continue with Google**, **Dine-In advance pre-orders**, a dedicated **Delivery Partner (Rider) portal** (`riderstwiggy.adityavaish.dev`), a **multi-provider LLM fallback chain**, a **Demo Online Payment Gateway** alongside **Pay on Delivery**, **zero-signup collaborative shared chat & group cart**, **live weather + IST time-of-day suggestions**, **Web Push mobile alerts**, and **Neon PostgreSQL snapshot sync**.
 
 ## Live Deployment
 
@@ -70,7 +70,7 @@ No hard-coded shared password is stored in the repo. To test immediately:
 | Area | Status | Details |
 | --- | --- | --- |
 | **M1–M2 Commerce API** | Done | Auth, editable profile (`any`/`veg`/`jain`/`eggetarian`/`nonveg`, nullable `Any` budget), city-bounded Haversine ETA (60 km guard), open/closed filtering, cart optimistic locking (`version`), idempotent checkout, 5-stage order simulator, cancellation, printable HTML/PDF invoice. |
-| **M3 MCP Server (11 tools)** | Done | Stateless Streamable HTTP at `/mcp`, OAuth 2.1 PKCE + dynamic client registration + personal Bearer tokens, SQLite-persisted `oauth_clients`/`oauth_codes`. |
+| **M3 MCP Server (12 tools)** | Done | Stateless Streamable HTTP at `/mcp`, OAuth 2.1 PKCE + dynamic client registration + personal Bearer tokens, SQLite-persisted `oauth_clients`/`oauth_codes`. |
 | **M4 Genie Chat** | Done | In-process MCP client, multi-provider LLM failover (`Gemini → Groq → OpenAI → OpenRouter → Ollama`), prose/fenced JSON extraction, transient retry, saved threads, deterministic fast-paths for cart/preview/budget/proceed/comparisons, Hinglish support, clickable dish cards, inline Cart checkout. |
 | **M5 Safety & Guardrails** | Done | Server-enforced diet & allergen checks, unlabelled allergens fail closed (`UNVERIFIED_ALLERGEN`), restaurant `description` stripped against prompt injection, `place_order` excluded from LLM actions, single-use 5-min `confirmation_id` with 2nd check above `₹2,000`. |
 | **G1–G3 Streaming & Alerts** | Done | Streamed SSE tool/chat events, **My usual** order memory, live SSE 5-step timeline in chat cards, and **Web Push Notification Engine + PWA** (`/sw.js`, `/manifest.webmanifest`) for mobile lock-screen alerts. |
@@ -79,6 +79,8 @@ No hard-coded shared password is stored in the repo. To test immediately:
 | **Dedicated Profile Page** | Done | Standalone `/profile` page (no blurry popup), `PATCH /api/profile`, `GET/POST/DELETE /api/profile/addresses`, Order History, Phone Alerts, Help & Support, session boot loader (no login flash on reload). |
 | **Weather & Time-of-Day** | Done | Live **Open-Meteo** weather per city (`GET /api/weather`, no API key, 15-min cache) with IST time-of-day fallback, shown in the Menu city banner and Genie’s **For right now** suggestions. |
 | **Persistence & Reliability** | Done | SQLite WAL + Neon PostgreSQL snapshot sync (`src/neon-sync.js`), graceful `SIGTERM`/`SIGINT` shutdown, startup pruning of expired rows. |
+| **Dine-In Pre-Orders** | Done | Choose restaurants by rating or distance (`distance_km`), build order, set arrival time (`≥ 10 min` to `7 days`) & party size via Genie clickable card, Cart tab, `PUT /api/cart/fulfillment`, or MCP `set_fulfillment`. Prep-only ETA; excluded from rider pickup queue. |
+| **Delivery Partner (Rider)** | Done | Separate auth (`twiggy_rider_session`, `Path=/api/rider`), city + service-radius Haversine matching, atomic claim, live GPS & Web Push alerts to customer (`RIDER_HOST=riderstwiggy.adityavaish.dev`). |
 | **Bonus Voice & Hinglish** | Done | Browser Web Speech dictation + read-aloud where supported; Hinglish dictionary & limit parsing (`300 ke andar`, `bina peanut`, `teekha`, `meetha`, `cart khali karo`, `budget hata do`). |
 
 ## Required Endpoints (REST)
@@ -93,24 +95,26 @@ All `/api` routes use `Authorization: Bearer <token>` or the `HttpOnly; SameSite
 | `GET /api/agent-tokens`, `POST /api/agent-tokens`, `DELETE /api/agent-tokens/:id` | Personal MCP Bearer tokens |
 | `POST /api/restaurants/search`, `GET/POST /api/restaurants/:id/menu` | City-filtered restaurant & dish discovery |
 | `GET /api/weather` | Live weather & IST time-of-day meal suggestion |
-| `GET/DELETE /api/cart`, `POST/PUT /api/cart/items` | Live cart with optimistic locking (`expected_version`) |
+| `GET/DELETE /api/cart`, `POST/PUT /api/cart/items`, `PUT /api/cart/fulfillment` | Live cart with optimistic locking (`expected_version`) & Delivery/Dine-In mode |
 | `POST/DELETE /api/cart/group`, `GET /api/group`, `POST /api/group/items` | Legacy signed-in group invite endpoints |
 | `POST/DELETE /api/genie/conversations/:id/share`, `GET /api/shared`, `POST /api/shared/messages`, `POST /api/shared/items` | Unified zero-signup collaborative shared chat & cart |
 | `POST /api/genie/chat`, `GET/POST /api/genie/conversations`, `GET /api/genie/conversations/:id` | Genie SSE chat & thread history |
 | `POST /api/orders/preview`, `GET/POST /api/orders`, `GET /api/orders/:id`, `GET /api/orders/:id/events`, `GET /api/orders/:id/invoice`, `POST /api/orders/:id/cancel` | Order lifecycle, SSE tracking, printable invoice, cancellation |
 | `GET /api/payments/banks`, `POST /api/payments/sessions`, `GET /api/payments/sessions/:id`, `POST /api/payments/sessions/:id/process`, `POST /api/payments/sessions/:id/cancel` | Demo Online Payment Gateway (`PaymentService`) |
 | `GET /api/notifications/config`, `POST/DELETE /api/notifications/subscribe`, `POST /api/notifications/test` | Web Push subscriptions & test alerts |
+| `POST /api/rider/auth/*`, `GET /api/rider/orders/available`, `POST /api/rider/orders/:id/accept`, `POST /api/rider/orders/:id/status` | Isolated delivery-partner portal (also served at `/` on `RIDER_HOST`) |
 
-## MCP Tools (11, exact names)
+## MCP Tools (12, exact names)
 
 Endpoint: `/mcp` (Streamable HTTP, `Authorization: Bearer <token>` or OAuth 2.1 PKCE).
 
 | Tool | Type | Purpose |
 | --- | --- | --- |
-| `search_restaurants` | Read | Find open restaurants in the user's city matching filters & profile |
+| `search_restaurants` | Read | Find open restaurants in the user's city (`sort_by`: `eta`/`rating`/`distance`, returns `distance_km`) |
 | `get_menu` | Read | List eligible dishes and exact ETAs for a `restaurant_id` |
 | `add_to_cart` | Write | `add`, `set` (`0` removes), or atomic `replace`; supports `max_total`, `expected_version`, `note` |
 | `clear_cart` | Write | Remove all cart items atomically |
+| `set_fulfillment` | Write | Switch cart between `DELIVERY` and `DINE_IN` (`dine_in_at` ISO time, `party_size` 1–20) |
 | `view_cart` | Read | Return items, total, `max_total`, `version`, and optional `include_usual` dish |
 | `preview_order` | Write | Return itemized preview and single-use 5-min `confirmation_id` |
 | `place_order` | Write | Place order after user approval (`idempotency_key`; 2nd check above `₹2,000`) |

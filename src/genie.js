@@ -265,6 +265,23 @@ async function chatTurn({ client, model, message, reply_to, user, state, send, s
     }
     return;
   }
+  if (/\b(?:dine[ -]?in|book\s+a?\s*table|table\s+(?:order|booking)|eat\s+at\s+(?:the\s+)?restaurant|pre[ -]?order\s+(?:for\s+)?dine[ -]?in)\b/i.test(message)) {
+    const sortBy = /\b(?:rating|rated|best|top)\b/i.test(message) ? 'rating' : 'distance';
+    const { result, error } = await call('search_restaurants', { sort_by: sortBy });
+    if (error || !result?.restaurants?.length) {
+      send('delta', { text: error?.message ?? `No open dine-in restaurants matched your profile in ${user.city}.` });
+      return;
+    }
+    send('delta', { text: `Choose a restaurant in ${user.city} below (sort by Distance or Rating), pick your dishes, and set your exact Dine-In arrival time.` });
+    send('dine_in_options', {
+      city: user.city,
+      sort_by: sortBy,
+      restaurants: result.restaurants.slice(0, 12).map(({ id, name, cuisine, rating, distance_km, min_price, min_eta_minutes }) => ({
+        id, name, cuisine, rating, distance_km: distance_km ?? 0, min_price, min_eta_minutes,
+      })),
+    });
+    return;
+  }
   if (/^(?:suggest|recommend) (?:a meal|something) for (?:right )?now[?.! ]*$/i.test(message)
     || /\b(?:weather|mausam|baarish|barish|rainy?)\b.*\b(?:suggest|recommend|order|eat|food|meal|khana)\b/i.test(message)) {
     const suggestion = weatherService ? await weatherService.getSuggestion(user.city) : null;
@@ -566,6 +583,7 @@ export function genieHandler(store, model, now = Date.now, weatherService = null
         if (event === 'preview') answer += `\nCart preview: ${data.items.map(d => `${d.quantity} × ${d.name}`).join(', ')}. ₹${data.total}, ${data.eta_minutes} min ETA.`;
         if (event === 'comparison') answer += `\n${data.replacing ? `Alternatives to ${data.replacing.name}` : 'Compared options'}: ${data.options.map(d => `${d.name} at ${d.restaurant} (₹${d.price}, ${d.eta_minutes} min)`).join('; ')}.`;
         if (event === 'order') answer += `\nOrder ${data.id} placed for ₹${data.total}.`;
+        if (event === 'dine_in_options') answer += `\nShowed ${data.restaurants.length} dine-in restaurants in ${data.city} sorted by ${data.sort_by}.`;
         if (event === 'cancel_preview') answer += `\nRequested confirmation to cancel order ${data.order_id}.`;
       }
       res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);

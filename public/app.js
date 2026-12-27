@@ -633,6 +633,25 @@ function renderCart(cart) {
     const summary = byId('mobile-cart-summary');
     if (summary) summary.textContent = `${count} item${count === 1 ? '' : 's'} · ${money(cart.total)}`;
   }
+  const fulfillBar = byId('cart-fulfillment-bar');
+  if (fulfillBar) {
+    fulfillBar.replaceChildren();
+    if (cart.fulfillment_mode === 'DINE_IN') {
+      const when = cart.dine_in_at ? new Date(cart.dine_in_at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+      fulfillBar.append(element('span', `🍽️ Dine-In · Table for ${cart.party_size ?? 2}${when ? ` · ${when}` : ''}`, 'fine'));
+      const switchBtn = element('button', 'Switch to Delivery', 'quiet');
+      switchBtn.type = 'button';
+      switchBtn.onclick = async () => {
+        switchBtn.disabled = true;
+        try { renderCart(await json('/cart/fulfillment', { method: 'PUT', body: { mode: 'DELIVERY' } })); }
+        catch (err) { append(element('p', err.message, 'pf-error fine')); switchBtn.disabled = false; }
+      };
+      fulfillBar.append(switchBtn);
+      fulfillBar.hidden = false;
+    } else {
+      fulfillBar.hidden = true;
+    }
+  }
   const lines = byId('cart-lines');
   const clearBtn = byId('clear-cart-btn');
   if (clearBtn) clearBtn.hidden = !cart.items.length;
@@ -790,6 +809,143 @@ function scrollChatToBottom() {
 function append(node) {
   messages.append(node);
   scrollChatToBottom();
+}
+
+function toLocalDatetimeInput(date) {
+  const pad = n => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function showDineInCard(data) {
+  clearPreview();
+  const card = element('section', undefined, 'comparison dine-in-card');
+  card.append(
+    element('p', 'DINE-IN PRE-ORDER', 'eyebrow'),
+    element('h3', `Reserve & pre-order in ${data.city}`),
+    element('p', 'Step 1: Choose a restaurant by distance or rating, add dishes, then lock your arrival time.', 'muted fine'),
+  );
+
+  const stage = element('div', undefined, 'dine-in-stage');
+  card.append(stage);
+
+  let sortBy = data.sort_by || 'distance';
+  const restaurants = [...(data.restaurants ?? [])];
+
+  function renderRestaurants() {
+    stage.replaceChildren();
+    const sortRow = element('div', undefined, 'filter-chips');
+    for (const [key, label] of [['distance', '📍 Nearest first'], ['rating', '★ Highest rated']]) {
+      const btn = element('button', label, `filter-chip${sortBy === key ? ' active' : ''}`);
+      btn.type = 'button';
+      btn.onclick = () => {
+        sortBy = key;
+        renderRestaurants();
+      };
+      sortRow.append(btn);
+    }
+    stage.append(sortRow);
+
+    const sorted = [...restaurants].sort((a, b) => sortBy === 'rating'
+      ? b.rating - a.rating || a.distance_km - b.distance_km
+      : a.distance_km - b.distance_km || b.rating - a.rating);
+    const grid = element('div', undefined, 'dine-in-list');
+    for (const r of sorted.slice(0, 8)) {
+      const btn = element('button', undefined, 'chat-pick-card');
+      btn.type = 'button';
+      const info = element('div', undefined, 'pick-info');
+      info.append(
+        element('strong', r.name),
+        element('small', `★ ${r.rating} · ${r.distance_km} km away · ${r.cuisine} · from ${money(r.min_price)}`),
+      );
+      btn.append(info, element('span', 'Select', 'pick-cta'));
+      btn.onclick = () => renderMenuAndTime(r);
+      grid.append(btn);
+    }
+    stage.append(grid);
+    scrollChatToBottom();
+  }
+
+  async function renderMenuAndTime(rest) {
+    stage.replaceChildren(element('p', `Loading menu for ${rest.name}…`, 'muted fine'));
+    try {
+      const { dishes } = await json(`/restaurants/${rest.id}/menu`);
+      stage.replaceChildren();
+      const head = element('div', undefined, 'order-card-head');
+      const back = element('button', '← Restaurants', 'quiet');
+      back.type = 'button';
+      back.onclick = renderRestaurants;
+      head.append(element('strong', `${rest.name} · ★ ${rest.rating} · ${rest.distance_km} km`), back);
+      stage.append(head);
+
+      const menuList = element('div', undefined, 'dine-in-menu');
+      for (const dish of dishes.slice(0, 12)) {
+        const row = element('div', undefined, 'dish-row');
+        const info = element('div');
+        const dot = dish.veg_type === 'veg' ? '🟢' : dish.veg_type === 'egg' ? '🟡' : '🔴';
+        info.append(
+          element('strong', `${dot} ${dish.name}`),
+          element('small', `${money(dish.price)} · Prep ${dish.prep_minutes} min · Spice ${dish.spice_level}/5`),
+        );
+        const existingQty = currentCart.items.find(i => i.id === dish.id)?.quantity ?? 0;
+        row.append(info, makeQtyControl(dish.id, existingQty));
+        menuList.append(row);
+      }
+      stage.append(menuList);
+
+      const timeBox = element('div', undefined, 'dine-in-time-box');
+      timeBox.append(element('p', 'STEP 2 · EXACT ARRIVAL TIME & GUESTS', 'eyebrow'));
+      const timeInput = document.createElement('input');
+      timeInput.type = 'datetime-local';
+      timeInput.value = toLocalDatetimeInput(new Date(Date.now() + 30 * 60_000));
+      timeInput.min = toLocalDatetimeInput(new Date(Date.now() + 10 * 60_000));
+      const slotRow = element('div', undefined, 'filter-chips');
+      for (const [mins, label] of [[30, 'In 30 min'], [60, 'In 1 hr'], [120, 'In 2 hrs']]) {
+        const chip = element('button', label, 'filter-chip');
+        chip.type = 'button';
+        chip.onclick = () => { timeInput.value = toLocalDatetimeInput(new Date(Date.now() + mins * 60_000)); };
+        slotRow.append(chip);
+      }
+      const partyRow = element('div', undefined, 'dine-in-controls');
+      const guestsSel = document.createElement('select');
+      guestsSel.setAttribute('aria-label', 'Party size');
+      for (let i = 1; i <= 10; i++) guestsSel.append(new Option(`${i} guest${i === 1 ? '' : 's'}`, String(i), false, i === 2));
+      const confirmBtn = element('button', 'Reserve & preview order');
+      confirmBtn.type = 'button';
+      const errEl = element('p', '', 'pf-error fine');
+      errEl.hidden = true;
+      confirmBtn.onclick = async () => {
+        errEl.hidden = true;
+        if (!currentCart.items.length) {
+          errEl.textContent = 'Add at least one dish above before reserving your table.';
+          errEl.hidden = false;
+          return;
+        }
+        confirmBtn.disabled = true;
+        try {
+          const iso = new Date(timeInput.value).toISOString();
+          const updated = await json('/cart/fulfillment', {
+            method: 'PUT',
+            body: { mode: 'DINE_IN', dine_in_at: iso, party_size: Number(guestsSel.value) },
+          });
+          renderCart(updated);
+          send('preview my cart');
+        } catch (error) {
+          errEl.textContent = error.message;
+          errEl.hidden = false;
+          confirmBtn.disabled = false;
+        }
+      };
+      partyRow.append(timeInput, guestsSel);
+      timeBox.append(slotRow, partyRow, confirmBtn, errEl);
+      stage.append(timeBox);
+      scrollChatToBottom();
+    } catch (error) {
+      stage.replaceChildren(element('p', error.message, 'pf-error fine'));
+    }
+  }
+
+  renderRestaurants();
+  append(card);
 }
 
 function showComparison(data) {
@@ -1081,10 +1237,19 @@ function showOrder(order) {
   actions.append(track, cancel, notifyBtn);
   card.append(actions);
   append(card);
+  const riderLine = element('p', '', 'fine muted');
+  riderLine.hidden = !order.delivery_agent;
+  if (order.delivery_agent) {
+    riderLine.textContent = `🛵 ${order.delivery_agent.name} · ${order.delivery_agent.distance_km} km away${order.delivery_agent.phone ? ` · ${order.delivery_agent.phone}` : ''}`;
+  }
   const status = element('p', 'Connecting to live tracking…', 'fine');
   status.setAttribute('role', 'status');
-  card.append(status);
-  watchOrder(order.id, status, nextStatus => {
+  card.append(riderLine, status);
+  watchOrder(order.id, status, (nextStatus, agent) => {
+    if (agent) {
+      riderLine.textContent = `🛵 ${agent.name} · ${agent.distance_km} km away${agent.phone ? ` · ${agent.phone}` : ''}`;
+      riderLine.hidden = false;
+    }
     if (nextStatus === 'CANCELLED') {
       timeline.remove();
       return;
@@ -1109,9 +1274,9 @@ async function watchOrder(id, label, onStatus) {
       buffer = frames.pop();
       for (const frame of frames) {
         if (!frame.startsWith('data: ')) continue;
-        const { status } = JSON.parse(frame.slice(6));
+        const { status, delivery_agent } = JSON.parse(frame.slice(6));
         label.textContent = `Live status: ${status.toLowerCase().replaceAll('_', ' ')}`;
-        onStatus?.(status);
+        onStatus?.(status, delivery_agent);
         terminal = ['CANCELLED', 'DELIVERED'].includes(status);
       }
     }
@@ -1192,6 +1357,7 @@ async function send(message) {
         break;
       case 'cart': renderCart(data); break;
       case 'comparison': showComparison(data); break;
+      case 'dine_in_options': showDineInCard(data); break;
       case 'cancel_preview': {
         clearPreview();
         replyTo = data.reply_to;
@@ -1408,6 +1574,9 @@ async function loadOrdersPanel() {
         ? `${order.payment.method} · ${order.payment.status}`
         : 'Pay on Delivery';
       card.append(element('p', `${order.eta_minutes} min ETA · ${payLabel} · ${new Date(order.placed_at).toLocaleString()}`, 'muted'));
+      if (order.delivery_agent) {
+        card.append(element('p', `🛵 Partner: ${order.delivery_agent.name} · ${order.delivery_agent.distance_km} km${order.delivery_agent.phone ? ` · ${order.delivery_agent.phone}` : ''}`, 'fine'));
+      }
       const actions = element('div', '', 'account-actions');
       const invoice = element('a', 'View invoice', 'quiet invoice-link');
       invoice.href = `/api/orders/${order.id}/invoice`;

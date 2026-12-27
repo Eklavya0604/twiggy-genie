@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Delivery Partner Portal · Twiggy Genie</title>
+  <link rel="icon" href="/images/favicon.ico" sizes="any">
+  <link rel="icon" href="/images/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/rider.js"></script>
+</head>
+<body class="profile-page-body">
+  <header class="top">
+    <a class="brand" href="/"><img class="brand-logo" src="/images/logo.svg" alt="Twiggy Genie"></a>
+    <div class="account-actions">
+      <a class="quiet nav-link" href="https://twiggy.adityavaish.dev">Customer App</a>
+      <button id="rider-logout" type="button" class="quiet" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <main class="pf-page-wrap">
+    <div id="rider-loading" class="boot-loading" role="status" aria-live="polite">
+      <div class="boot-spinner" aria-hidden="true"></div>
+      <p class="muted fine">Loading Delivery Partner Portal…</p>
+    </div>
+
+    <section id="rider-auth" class="panel rider-auth-card" hidden>
+      <p class="eyebrow">TWIGGY PARTNER · DELIVERY AGENT</p>
+      <h1 id="rider-auth-title">Partner sign in</h1>
+      <p class="muted fine">Orders are matched strictly by your city and GPS service radius — never randomly assigned.</p>
+      <form id="rider-auth-form" class="pf-form-grid">
+        <label class="pf-span-2" id="rider-name-wrap" hidden>Full name
+          <input name="name" placeholder="e.g. Arjun Verma" minlength="2" maxlength="80">
+        </label>
+        <label class="pf-span-2">Email
+          <input name="email" type="email" autocomplete="email" required>
+        </label>
+        <label class="pf-span-2">Password
+          <input name="password" type="password" autocomplete="current-password" minlength="8" required>
+        </label>
+        <div id="rider-signup-fields" class="pf-span-2 pf-form-grid" hidden>
+          <label>Phone (optional)
+            <input name="phone" placeholder="9876543210" maxlength="20">
+          </label>
+          <label>Operating city
+            <select name="city"></select>
+          </label>
+          <label>Service radius (km)
+            <input name="service_radius_km" type="number" min="1" max="50" step="1" value="8">
+          </label>
+          <div class="rider-gps-box">
+            <button type="button" id="rider-signup-gps" class="quiet">◎ Use current GPS</button>
+            <small id="rider-signup-coords" class="muted">Defaults to city center</small>
+          </div>
+        </div>
+        <p id="rider-auth-err" class="pf-error fine pf-span-2" role="alert" hidden></p>
+        <div class="account-actions pf-span-2">
+          <button id="rider-auth-submit" type="submit">Sign in</button>
+          <button id="rider-auth-toggle" type="button" class="quiet">Register as delivery partner</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="rider-shell" class="pf-page-card" hidden>
+      <div class="pf-banner">
+        <div class="pf-identity">
+          <div id="rider-avatar" class="pf-avatar" aria-hidden="true">🛵</div>
+          <div>
+            <h1 id="rider-title">Delivery Partner</h1>
+            <p id="rider-subtitle" class="pf-sub">Loading location…</p>
+          </div>
+        </div>
+        <button id="rider-toggle-avail" type="button" class="quiet pf-back-btn">Available</button>
+      </div>
+
+      <div class="pf-content pf-page-content rider-body">
+        <div class="rider-loc-bar">
+          <div>
+            <strong>Active pickup zone</strong>
+            <small id="rider-zone-meta" class="muted"></small>
+          </div>
+          <div class="account-actions">
+            <select id="rider-city-select" aria-label="Operating city"></select>
+            <input id="rider-radius-input" type="number" min="1" max="50" step="1" aria-label="Service radius km" title="Service radius (km)">
+            <button type="button" id="rider-gps-btn" class="quiet">◎ Update GPS</button>
+            <button type="button" id="rider-refresh-btn" class="quiet">Refresh orders</button>
+          </div>
+        </div>
+
+        <p id="rider-notice" class="pf-notice" role="status" hidden></p>
+        <p id="rider-error" class="pf-error" role="alert" hidden></p>
+
+        <div class="pay-tabs rider-tabs" role="tablist" aria-label="Delivery queues">
+          <button type="button" class="pay-tab active" role="tab" data-rtab="nearby" aria-selected="true">Nearby Orders</button>
+          <button type="button" class="pay-tab" role="tab" data-rtab="active" aria-selected="false">My Deliveries</button>
+        </div>
+
+        <section id="rider-nearby-panel">
+          <p class="muted fine">Only open orders inside your city and service radius appear here, sorted closest-first.</p>
+          <div id="rider-nearby-list" class="rider-list"></div>
+        </section>
+
+        <section id="rider-active-panel" hidden>
+          <p class="muted fine">Progress each order step cleanly — the customer’s live SSE timeline &amp; phone alerts update immediately.</p>
+          <div id="rider-active-list" class="rider-list"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

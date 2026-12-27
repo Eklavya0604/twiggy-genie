@@ -65,6 +65,12 @@ export const search = dishFilters.extend({
   name: z.string().trim().min(1).max(100).optional(),
   cuisine: z.string().trim().min(1).max(100).optional(),
   min_rating: z.number().min(0).max(5).optional(),
+  sort_by: z.enum(['eta', 'rating', 'distance']).optional(),
+});
+export const fulfillment = z.strictObject({
+  mode: z.enum(['DELIVERY', 'DINE_IN']),
+  dine_in_at: z.iso.datetime().optional(),
+  party_size: z.number().int().min(1).max(20).optional(),
 });
 export const addItem = z.strictObject({
   dish_id: dishId,
@@ -123,4 +129,24 @@ export const processPaymentInput = z.strictObject({
   card_number: z.string().trim().max(32).optional(),
   bank: z.string().trim().max(64).optional(),
   idempotency_key: z.string().trim().min(1).max(128).optional(),
+});
+export const riderSignup = credentials.extend({
+  name: z.string().trim().min(2).max(80),
+  phone: z.string().trim().min(6).max(20).optional(),
+  city: z.enum(cities),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+  service_radius_km: z.number().min(1).max(50).default(8),
+});
+export const riderLocation = z.strictObject({
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  city: z.enum(cities).optional(),
+  service_radius_km: z.number().min(1).max(50).optional(),
+  available: z.boolean().optional(),
+});
+export const riderOrderStatus = z.strictObject({
+  status: z.enum(['PICKED_UP', 'OUT_FOR_DELIVERY', 'DELIVERED']),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
 });

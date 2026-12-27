@@ -14,7 +14,7 @@ flowchart LR
     Auth["Auth & OAuth 2.1\n(auth.js, oauth.js, google-auth.js)"]
     Rest["Commerce, Profile, Weather,\nPayment & Push REST APIs"]
     Genie["Genie SSE Handler\n(genie.js + genie-limits.js)"]
-    MCP["MCP Server (11 tools)\n(mcp.js)"]
+    MCP["MCP Server (12 tools)\n(mcp.js)"]
     Pay["PaymentService\n(payments.js — Demo)"]
     Weather["WeatherService\n(weather.js — Open-Meteo)"]
     Push["NotificationEngine\n(notifications.js — web-push)"]

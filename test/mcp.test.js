@@ -98,7 +98,7 @@ test('dashboard tokens work only on MCP, expire independently and can be revoked
   assert.equal((await call(other.client, 'view_cart')).total, 0);
   assert.equal((await fetch(`${endpoint}/${first.id}`, { method: 'DELETE', headers: bearer(owner.token) })).status, 204);
   await assert.rejects(() => desktop.listTools(), { code: 401 });
-  assert.equal((await inspector.listTools()).tools.length, 11);
+  assert.equal((await inspector.listTools()).tools.length, 12);
   assert.equal((await fetch(`${base}/api/auth/logout`, { method: 'POST', headers: bearer(owner.token) })).status, 204);
   assert.equal((await call(inspector, 'view_cart')).total, 343);
   time = second.expires_at;
@@ -111,7 +111,7 @@ test('official MCP client lists typed tools and completes a guarded checkout', a
   const { tools } = await client.listTools();
   await other.listTools();
   assert.deepEqual(tools.map(tool => tool.name), [
-    'search_restaurants', 'get_menu', 'add_to_cart', 'clear_cart', 'view_cart',
+    'search_restaurants', 'get_menu', 'add_to_cart', 'clear_cart', 'set_fulfillment', 'view_cart',
     'preview_order', 'place_order', 'track_order', 'cancel_order',
     'get_profile', 'update_profile',
   ]);

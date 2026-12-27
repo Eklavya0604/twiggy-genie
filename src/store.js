@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { dishRestriction, getDish, getMenu, getRestaurant, normalizeCityAddress, orderableRestaurant, travelMinutes } from './catalogue.js';
+import { dishRestriction, getDish, getMenu, getRestaurant, haversineKm, normalizeCityAddress, orderableRestaurant, travelMinutes } from './catalogue.js';
 import { CommerceError } from './errors.js';
 
 const CONFIRMATION_TTL = 5 * 60_000;
@@ -98,6 +98,37 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS payments_idempotency ON payments(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
     CREATE INDEX IF NOT EXISTS payments_by_user ON payments(user_id, created_at DESC);
+    CREATE TABLE IF NOT EXISTS riders (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      phone TEXT,
+      city TEXT NOT NULL,
+      lat REAL NOT NULL,
+      lng REAL NOT NULL,
+      service_radius_km REAL NOT NULL DEFAULT 8,
+      available INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS rider_sessions (
+      token_hash TEXT PRIMARY KEY,
+      rider_id TEXT NOT NULL REFERENCES riders(id) ON DELETE CASCADE,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS rider_assignments (
+      order_id TEXT PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
+      rider_id TEXT NOT NULL REFERENCES riders(id),
+      distance_km REAL NOT NULL,
+      status TEXT NOT NULL,
+      rider_lat REAL NOT NULL,
+      rider_lng REAL NOT NULL,
+      accepted_at INTEGER NOT NULL,
+      picked_up_at INTEGER,
+      delivered_at INTEGER,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS rider_assignments_by_rider ON rider_assignments(rider_id, updated_at DESC);
   `);
 
   const hasColumn = (table, column) => db.prepare(`PRAGMA table_info(${table})`).all().some(col => col.name === column);
@@ -119,6 +150,15 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
   if (!hasColumn('shared_chats', 'guest_messages')) {
     db.exec("ALTER TABLE shared_chats ADD COLUMN guest_messages TEXT NOT NULL DEFAULT '[]'");
   }
+  if (!hasColumn('carts', 'fulfillment_mode')) {
+    db.exec("ALTER TABLE carts ADD COLUMN fulfillment_mode TEXT NOT NULL DEFAULT 'DELIVERY'");
+  }
+  if (!hasColumn('carts', 'dine_in_at')) {
+    db.exec('ALTER TABLE carts ADD COLUMN dine_in_at TEXT');
+  }
+  if (!hasColumn('carts', 'party_size')) {
+    db.exec('ALTER TABLE carts ADD COLUMN party_size INTEGER');
+  }
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS orders_idempotency ON orders(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL');
 
   // Prune expired ephemeral rows on startup.
@@ -128,6 +168,7 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
   db.prepare('DELETE FROM shared_chats WHERE expires_at <= ?').run(startupTime);
   db.prepare('DELETE FROM group_invites WHERE expires_at <= ?').run(startupTime);
   db.prepare('DELETE FROM oauth_codes WHERE expires_at <= ?').run(startupTime);
+  db.prepare('DELETE FROM rider_sessions WHERE expires_at <= ?').run(startupTime);
 
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
@@ -196,10 +237,16 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
     });
     const restaurantId = items[0]?.restaurant_id ?? null;
     const total = items.reduce((sum, item) => sum + item.subtotal, 0);
-    const cartRow = get('SELECT max_total, version FROM carts WHERE user_id = ?', user.id);
+    const cartRow = get('SELECT max_total, version, fulfillment_mode, dine_in_at, party_size FROM carts WHERE user_id = ?', user.id);
     const maxTotal = cartRow?.max_total ?? null;
     const version = cartRow?.version ?? 1;
-    return { restaurant_id: restaurantId, items, total, max_total: maxTotal, currency: 'INR', version };
+    const fulfillment_mode = cartRow?.fulfillment_mode === 'DINE_IN' ? 'DINE_IN' : 'DELIVERY';
+    const dine_in_at = fulfillment_mode === 'DINE_IN' ? (cartRow?.dine_in_at ?? null) : null;
+    const party_size = fulfillment_mode === 'DINE_IN' ? (cartRow?.party_size ?? 2) : null;
+    return {
+      restaurant_id: restaurantId, items, total, max_total: maxTotal, currency: 'INR', version,
+      fulfillment_mode, ...(dine_in_at && { dine_in_at }), ...(party_size !== null && { party_size }),
+    };
   }
 
   function updateProfile(user, profile) {
@@ -336,10 +383,11 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
     for (const dish of cart.items) checkDish(dish, user);
     checkBudget(cart.total, cart.max_total);
     const prep = Math.max(...cart.items.map(item => item.prep_minutes));
+    const isDineIn = cart.fulfillment_mode === 'DINE_IN';
     return {
       ...cart,
-      address: user.address,
-      eta_minutes: prep + travelMinutes(restaurant, user.address),
+      address: isDineIn ? { label: `${restaurant.name} (Dine-In)`, lat: restaurant.lat, lng: restaurant.lng } : user.address,
+      eta_minutes: isDineIn ? prep : prep + travelMinutes(restaurant, user.address),
     };
   }
 
@@ -373,15 +421,50 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
     };
   }
 
+  const RIDER_STAGE_TO_ORDER = {
+    ACCEPTED: 'ACCEPTED',
+    PICKED_UP: 'PREPARING',
+    OUT_FOR_DELIVERY: 'OUT_FOR_DELIVERY',
+    DELIVERED: 'DELIVERED',
+  };
+  const RIDER_NEXT_STAGE = {
+    ACCEPTED: 'PICKED_UP',
+    PICKED_UP: 'OUT_FOR_DELIVERY',
+    OUT_FOR_DELIVERY: 'DELIVERED',
+  };
+
+  function deliveryAgentForOrder(orderId) {
+    const row = get(`SELECT a.*, r.name, r.phone, r.city
+      FROM rider_assignments a JOIN riders r ON r.id = a.rider_id
+      WHERE a.order_id = ?`, orderId);
+    if (!row) return null;
+    return {
+      id: row.rider_id,
+      name: row.name,
+      phone: row.phone ?? null,
+      city: row.city,
+      lat: row.rider_lat,
+      lng: row.rider_lng,
+      distance_km: Number(row.distance_km.toFixed(2)),
+      status: row.status,
+      updated_at: new Date(row.updated_at).toISOString(),
+    };
+  }
+
   function orderView(row, time) {
     const stage = Math.min(ORDER_STAGES.length - 1, Math.floor(Math.max(0, time - row.placed_at) / stageMs));
     const receipt = JSON.parse(row.receipt);
+    const agent = deliveryAgentForOrder(row.id);
+    const status = row.cancelled_at !== null
+      ? 'CANCELLED'
+      : agent ? (RIDER_STAGE_TO_ORDER[agent.status] ?? ORDER_STAGES[stage]) : ORDER_STAGES[stage];
     return {
       id: row.id,
       ...receipt,
       placed_at: new Date(row.placed_at).toISOString(),
-      status: row.cancelled_at === null ? ORDER_STAGES[stage] : 'CANCELLED',
+      status,
       payment: paymentForOrder(row.id, receipt.total),
+      ...(agent && { delivery_agent: agent }),
     };
   }
 
@@ -563,6 +646,195 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       }
       run('UPDATE orders SET cancelled_at = ? WHERE id = ? AND user_id = ?', time, id, user.id);
       return { ...order, status: 'CANCELLED' };
+    });
+  }
+
+  function publicRider(row) {
+    return {
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      phone: row.phone ?? null,
+      city: row.city,
+      lat: row.lat,
+      lng: row.lng,
+      service_radius_km: row.service_radius_km,
+      available: Boolean(row.available),
+    };
+  }
+
+  function createRider(input, passwordHash, session) {
+    return transaction(() => {
+      if (get('SELECT 1 FROM riders WHERE email = ?', input.email)) {
+        throw new CommerceError(409, 'EMAIL_EXISTS', 'A delivery partner account already uses that email.');
+      }
+      const id = randomUUID();
+      run(`INSERT INTO riders (id, name, email, password_hash, phone, city, lat, lng, service_radius_km, available, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+      id, input.name, input.email, passwordHash, input.phone ?? null, input.city, input.lat, input.lng, input.service_radius_km, now());
+      run('INSERT INTO rider_sessions (token_hash, rider_id, expires_at) VALUES (?, ?, ?)', session.hash, id, session.expiresAt);
+      return publicRider(get('SELECT * FROM riders WHERE id = ?', id));
+    });
+  }
+
+  function riderOrderCard(row, assignment, restaurant, distanceKm) {
+    const receipt = JSON.parse(row.receipt);
+    const payment = paymentForOrder(row.id, receipt.total);
+    return {
+      order_id: row.id,
+      restaurant_id: receipt.restaurant_id,
+      restaurant_name: restaurant.name,
+      restaurant_lat: restaurant.lat,
+      restaurant_lng: restaurant.lng,
+      distance_km: Number(distanceKm.toFixed(2)),
+      drop_label: receipt.address?.label ?? 'Customer address',
+      item_count: receipt.items.reduce((sum, i) => sum + i.quantity, 0),
+      items: receipt.items.map(i => ({ name: i.name, quantity: i.quantity })),
+      total: receipt.total,
+      payment_method: payment.method,
+      payment_status: payment.status,
+      status: assignment ? assignment.status : 'AWAITING_RIDER',
+      placed_at: new Date(row.placed_at).toISOString(),
+      ...(assignment && {
+        accepted_at: new Date(assignment.accepted_at).toISOString(),
+        updated_at: new Date(assignment.updated_at).toISOString(),
+      }),
+    };
+  }
+
+  function riderAvailableOrders(rider) {
+    const time = now();
+    const rows = all(`SELECT o.* FROM orders o
+      LEFT JOIN rider_assignments a ON a.order_id = o.id
+      WHERE o.cancelled_at IS NULL AND a.order_id IS NULL
+      ORDER BY o.placed_at DESC LIMIT 100`);
+    const matches = [];
+    for (const row of rows) {
+      const stage = Math.min(ORDER_STAGES.length - 1, Math.floor(Math.max(0, time - row.placed_at) / stageMs));
+      if (ORDER_STAGES[stage] === 'DELIVERED') continue;
+      const receipt = JSON.parse(row.receipt);
+      if (receipt.fulfillment_mode === 'DINE_IN') continue;
+      let restaurant;
+      try { restaurant = getRestaurant(receipt.restaurant_id, { city: rider.city }); }
+      catch { continue; }
+      const distanceKm = haversineKm(rider.lat, rider.lng, restaurant.lat, restaurant.lng);
+      if (distanceKm <= rider.service_radius_km) {
+        matches.push(riderOrderCard(row, null, restaurant, distanceKm));
+      }
+    }
+    return matches.sort((a, b) => a.distance_km - b.distance_km);
+  }
+
+  function riderActiveOrders(rider) {
+    const rows = all(`SELECT o.*, a.distance_km, a.status AS assign_status, a.accepted_at, a.updated_at
+      FROM rider_assignments a JOIN orders o ON o.id = a.order_id
+      WHERE a.rider_id = ?
+      ORDER BY a.updated_at DESC LIMIT 40`, rider.id);
+    return rows.map(row => {
+      const receipt = JSON.parse(row.receipt);
+      let restaurant;
+      try { restaurant = getRestaurant(receipt.restaurant_id, { city: rider.city }); }
+      catch { restaurant = { name: receipt.restaurant_id, lat: rider.lat, lng: rider.lng }; }
+      const assignment = {
+        status: row.cancelled_at !== null ? 'CANCELLED' : row.assign_status,
+        accepted_at: row.accepted_at,
+        updated_at: row.updated_at,
+      };
+      return riderOrderCard(row, assignment, restaurant, row.distance_km);
+    });
+  }
+
+  function riderAcceptOrder(rider, orderId) {
+    return transaction(() => {
+      const time = now();
+      const freshRider = get('SELECT * FROM riders WHERE id = ?', rider.id);
+      if (!freshRider) throw new CommerceError(404, 'RIDER_NOT_FOUND', 'Delivery partner not found.');
+      if (!freshRider.available) {
+        throw new CommerceError(409, 'RIDER_OFFLINE', 'Switch your status to Available before accepting orders.');
+      }
+      const row = get('SELECT * FROM orders WHERE id = ?', orderId);
+      if (!row) throw new CommerceError(404, 'ORDER_NOT_FOUND', 'Order not found.');
+      if (row.cancelled_at !== null) throw new CommerceError(409, 'ORDER_CANCELLED', 'This order was cancelled.');
+      const existing = get('SELECT * FROM rider_assignments WHERE order_id = ?', orderId);
+      if (existing) {
+        if (existing.rider_id === freshRider.id) {
+          const receipt = JSON.parse(row.receipt);
+          const restaurant = getRestaurant(receipt.restaurant_id, { city: freshRider.city });
+          return {
+            assignment: riderOrderCard(row, existing, restaurant, existing.distance_km),
+            customerOrder: { userId: row.user_id, order: orderView(row, time) },
+          };
+        }
+        throw new CommerceError(409, 'ORDER_ALREADY_CLAIMED', 'Another delivery partner has already accepted this order.');
+      }
+      const receipt = JSON.parse(row.receipt);
+      if (receipt.fulfillment_mode === 'DINE_IN') {
+        throw new CommerceError(409, 'DINE_IN_ORDER', 'Dine-in pre-orders do not need a delivery partner.');
+      }
+      let restaurant;
+      try {
+        restaurant = getRestaurant(receipt.restaurant_id, { city: freshRider.city });
+      } catch {
+        throw new CommerceError(409, 'OUT_OF_SERVICE_AREA', `This order belongs to a different city than ${freshRider.city}.`);
+      }
+      const distanceKm = haversineKm(freshRider.lat, freshRider.lng, restaurant.lat, restaurant.lng);
+      if (distanceKm > freshRider.service_radius_km) {
+        throw new CommerceError(409, 'OUT_OF_SERVICE_AREA', `Restaurant is ${distanceKm.toFixed(1)} km away, outside your ${freshRider.service_radius_km} km service radius.`);
+      }
+      run(`INSERT INTO rider_assignments (order_id, rider_id, distance_km, status, rider_lat, rider_lng, accepted_at, updated_at)
+        VALUES (?, ?, ?, 'ACCEPTED', ?, ?, ?, ?)`,
+      orderId, freshRider.id, distanceKm, freshRider.lat, freshRider.lng, time, time);
+      const saved = get('SELECT * FROM rider_assignments WHERE order_id = ?', orderId);
+      return {
+        assignment: riderOrderCard(row, saved, restaurant, distanceKm),
+        customerOrder: { userId: row.user_id, order: orderView(row, time) },
+      };
+    });
+  }
+
+  function riderUpdateLocation(rider, input) {
+    return transaction(() => {
+      const time = now();
+      const nextCity = input.city ?? rider.city;
+      const nextRadius = input.service_radius_km ?? rider.service_radius_km;
+      const nextAvailable = input.available === undefined ? (rider.available ? 1 : 0) : (input.available ? 1 : 0);
+      run('UPDATE riders SET lat = ?, lng = ?, city = ?, service_radius_km = ?, available = ? WHERE id = ?',
+        input.lat, input.lng, nextCity, nextRadius, nextAvailable, rider.id);
+      run(`UPDATE rider_assignments SET rider_lat = ?, rider_lng = ?, updated_at = ?
+        WHERE rider_id = ? AND status != 'DELIVERED'`, input.lat, input.lng, time, rider.id);
+      return publicRider(get('SELECT * FROM riders WHERE id = ?', rider.id));
+    });
+  }
+
+  function riderAdvanceOrder(rider, orderId, { status, lat, lng }) {
+    return transaction(() => {
+      const time = now();
+      const assignment = get('SELECT * FROM rider_assignments WHERE order_id = ? AND rider_id = ?', orderId, rider.id);
+      if (!assignment) throw new CommerceError(404, 'ASSIGNMENT_NOT_FOUND', 'Order is not assigned to you.');
+      const row = get('SELECT * FROM orders WHERE id = ?', orderId);
+      if (!row || row.cancelled_at !== null) throw new CommerceError(409, 'ORDER_CANCELLED', 'This order was cancelled.');
+      if (assignment.status !== status) {
+        if (RIDER_NEXT_STAGE[assignment.status] !== status) {
+          throw new CommerceError(409, 'INVALID_TRANSITION', `Cannot move order from ${assignment.status} to ${status}.`);
+        }
+      }
+      const nextLat = lat ?? assignment.rider_lat;
+      const nextLng = lng ?? assignment.rider_lng;
+      const pickedAt = status === 'PICKED_UP' ? (assignment.picked_up_at ?? time) : assignment.picked_up_at;
+      const deliveredAt = status === 'DELIVERED' ? (assignment.delivered_at ?? time) : assignment.delivered_at;
+      run(`UPDATE rider_assignments SET status = ?, rider_lat = ?, rider_lng = ?, picked_up_at = ?, delivered_at = ?, updated_at = ?
+        WHERE order_id = ? AND rider_id = ?`,
+      status, nextLat, nextLng, pickedAt, deliveredAt, time, orderId, rider.id);
+      if (lat !== undefined && lng !== undefined) {
+        run('UPDATE riders SET lat = ?, lng = ? WHERE id = ?', nextLat, nextLng, rider.id);
+      }
+      const updated = get('SELECT * FROM rider_assignments WHERE order_id = ?', orderId);
+      const receipt = JSON.parse(row.receipt);
+      const restaurant = getRestaurant(receipt.restaurant_id, { city: rider.city });
+      return {
+        assignment: riderOrderCard(row, updated, restaurant, updated.distance_km),
+        customerOrder: { userId: row.user_id, order: orderView(row, time) },
+      };
     });
   }
 
@@ -820,12 +1092,57 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       return loadCart(user);
     }),
     changeCart,
+    setCartFulfillment: (user, { mode, dine_in_at, party_size }) => transaction(() => {
+      const time = now();
+      if (mode === 'DINE_IN') {
+        if (!dine_in_at) {
+          throw new CommerceError(400, 'INVALID_DINE_IN_TIME', 'Choose an exact arrival time for Dine-In.');
+        }
+        const arrivalMs = Date.parse(dine_in_at);
+        if (!Number.isFinite(arrivalMs)) {
+          throw new CommerceError(400, 'INVALID_DINE_IN_TIME', 'Arrival time must be a valid ISO timestamp.');
+        }
+        if (arrivalMs < time + 10 * 60_000) {
+          throw new CommerceError(409, 'INVALID_DINE_IN_TIME', 'Choose an arrival time at least 10 minutes from now.');
+        }
+        if (arrivalMs > time + 7 * 24 * 60 * 60_000) {
+          throw new CommerceError(409, 'INVALID_DINE_IN_TIME', 'Dine-in pre-orders can be scheduled up to 7 days in advance.');
+        }
+        const seats = party_size ?? 2;
+        run(`INSERT INTO carts (user_id, max_total, version, fulfillment_mode, dine_in_at, party_size)
+          VALUES (?, NULL, 1, 'DINE_IN', ?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET fulfillment_mode = 'DINE_IN', dine_in_at = excluded.dine_in_at,
+            party_size = excluded.party_size, version = carts.version + 1`,
+        user.id, new Date(arrivalMs).toISOString(), seats);
+      } else {
+        const existing = get('SELECT 1 FROM carts WHERE user_id = ?', user.id);
+        if (existing) {
+          run(`UPDATE carts SET fulfillment_mode = 'DELIVERY', dine_in_at = NULL, party_size = NULL, version = version + 1 WHERE user_id = ?`, user.id);
+        }
+      }
+      invalidateCheckout(user.id);
+      return loadCart(user);
+    }),
     previewOrder,
     placeOrder,
     createPaymentSession,
     getPaymentSession: (user, sessionId) => paymentSessionView(getPaymentRow(user.id, sessionId), now()),
     processPaymentSession,
     cancelPaymentSession,
+    createRider,
+    riderCredentialsFor: email => get('SELECT id, password_hash FROM riders WHERE email = ?', email),
+    addRiderSession: (riderId, session) => run('INSERT INTO rider_sessions (token_hash, rider_id, expires_at) VALUES (?, ?, ?)', session.hash, riderId, session.expiresAt),
+    revokeRiderSession: hash => run('DELETE FROM rider_sessions WHERE token_hash = ?', hash),
+    authenticateRider(hash) {
+      const row = get(`SELECT r.* FROM rider_sessions s JOIN riders r ON r.id = s.rider_id
+        WHERE s.token_hash = ? AND s.expires_at > ?`, hash, now());
+      return row ? publicRider(row) : null;
+    },
+    riderAvailableOrders,
+    riderActiveOrders,
+    riderAcceptOrder,
+    riderUpdateLocation,
+    riderAdvanceOrder,
     listOrders: user => {
       const time = now();
       return all('SELECT * FROM orders WHERE user_id = ? ORDER BY placed_at DESC LIMIT 30', user.id)
@@ -911,7 +1228,7 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
         INNER JOIN (SELECT DISTINCT user_id FROM push_subscriptions) p ON p.user_id = o.user_id
         LEFT JOIN order_notification_state s ON s.order_id = o.id
         WHERE s.last_notified_status IS NULL
-           OR s.last_notified_status NOT IN ('DELIVERED', 'CANCELLED')`).map(row => ({
+           OR (s.last_notified_status NOT LIKE 'DELIVERED%' AND s.last_notified_status NOT LIKE 'CANCELLED%')`).map(row => ({
         userId: row.user_id,
         lastNotifiedStatus: row.last_notified_status,
         order: orderView(row, time),

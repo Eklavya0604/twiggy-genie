@@ -6,6 +6,7 @@ import * as schemas from './schemas.js';
 import { cityCenters, getMenu, searchRestaurants } from './catalogue.js';
 import { CommerceError } from './errors.js';
 import { browserToken, cookieOptions, createCredential, createSession, hashPassword, hashToken, requireBearer, sessionCookieToken, verifyPassword } from './auth.js';
+import { mountRiderRoutes } from './rider-auth.js';
 import { mcpHandler } from './mcp.js';
 import { mountGoogleAuth } from './google-auth.js';
 import { mountOAuth } from './oauth.js';
@@ -21,6 +22,7 @@ export function createApp(store, {
   notifications = createNotificationEngine(store),
   paymentService = createDemoPaymentService({ now }),
   weatherService = createWeatherService({ now }),
+  riderHost = (process.env.RIDER_HOST ?? 'riderstwiggy.adityavaish.dev').trim().toLowerCase(),
 } = {}) {
   const app = express();
   app.disable('x-powered-by');
@@ -52,6 +54,19 @@ export function createApp(store, {
     next();
   });
   app.use(express.json({ limit: '32kb', inflate: false }));
+  const isRiderHost = req => Boolean(riderHost) && (req.get('host') ?? '').split(':')[0].toLowerCase() === riderHost;
+  app.use((req, res, next) => {
+    if (!isRiderHost(req)) return next();
+    const p = req.path;
+    const allowedStatic = p === '/' || p === '/rider' || p === '/rider.html' || p === '/rider.js'
+      || p === '/styles.css' || p === '/health' || p === '/api/cities'
+      || p === '/manifest.webmanifest' || p.startsWith('/images/') || p.startsWith('/api/rider/');
+    if (!allowedStatic) {
+      return res.status(404).json({ code: 'NOT_FOUND', message: 'This endpoint is not available on the delivery partner host.' });
+    }
+    if (p === '/') return res.sendFile(fileURLToPath(new URL('../public/rider.html', import.meta.url)));
+    return next();
+  });
   app.use(express.static(fileURLToPath(new URL('../public/', import.meta.url))));
   app.get('/profile', (_req, res) => {
     res.sendFile(fileURLToPath(new URL('../public/profile.html', import.meta.url)));
@@ -61,6 +76,9 @@ export function createApp(store, {
   });
   app.get('/payment-success', (_req, res) => {
     res.sendFile(fileURLToPath(new URL('../public/payment-success.html', import.meta.url)));
+  });
+  app.get('/rider', (_req, res) => {
+    res.sendFile(fileURLToPath(new URL('../public/rider.html', import.meta.url)));
   });
 
   const authLimit = rateLimit({ windowMs: 60_000, limit: 12, standardHeaders: 'draft-8', legacyHeaders: false });
@@ -121,6 +139,9 @@ export function createApp(store, {
     sendSession(req, res, session, store.authenticate(session.hash));
   });
 
+  // Separate modular auth & routes for delivery agents (riders).
+  mountRiderRoutes(app, store, now, notifications, { authLimit });
+
   if (enableEval) {
     const evalLimit = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: 'draft-8', legacyHeaders: false });
     app.post('/api/eval/token', evalLimit, (req, res) => {
@@ -153,6 +174,9 @@ export function createApp(store, {
     const rows = order.items.map(item => `<tr><td>${esc(item.name)}</td><td>${item.quantity}</td><td>₹${item.price}</td><td>₹${item.subtotal}</td></tr>`).join('');
     const pay = order.payment ?? { method: 'COD', status: 'PENDING', transaction_id: `COD-${order.id.slice(0, 8).toUpperCase()}` };
     const payLabel = `${esc(pay.method)}${pay.instrument_label ? ` (${esc(pay.instrument_label)})` : ''} · ${esc(pay.status)}`;
+    const modeLine = order.fulfillment_mode === 'DINE_IN'
+      ? `Fulfillment: Dine-In Pre-Order${order.party_size ? ` · Table for ${order.party_size}` : ''}${order.dine_in_at ? ` · Arrival: ${esc(new Date(order.dine_in_at).toLocaleString())}` : ''}`
+      : `Deliver to: ${esc(order.address.label)} (${order.eta_minutes} min ETA)`;
     res.set('Cache-Control', 'no-store').type('html').send(`<!doctype html>
 <html lang="en">
 <head>
@@ -170,7 +194,7 @@ export function createApp(store, {
       </div>
       <span class="badge${order.status === 'CANCELLED' ? ' cancelled' : order.status === 'DELIVERED' ? ' delivered' : ''}">${esc(order.status.replaceAll('_', ' '))}</span>
     </div>
-    <p class="muted fine">Order ID: ${esc(order.id)}<br>Placed: ${esc(new Date(order.placed_at).toLocaleString())}<br>Deliver to: ${esc(order.address.label)} (${order.eta_minutes} min ETA)<br>Payment: ${payLabel}<br>Transaction ID: ${esc(pay.transaction_id)}</p>
+    <p class="muted fine">Order ID: ${esc(order.id)}<br>Placed: ${esc(new Date(order.placed_at).toLocaleString())}<br>${modeLine}<br>Payment: ${payLabel}<br>Transaction ID: ${esc(pay.transaction_id)}</p>
     <table class="invoice-table">
       <thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Subtotal</th></tr></thead>
       <tbody>${rows}</tbody>
@@ -182,8 +206,9 @@ export function createApp(store, {
 </html>`);
   });
 
-  app.use('/api', authenticate);
-  app.use('/api', perAccount(240));
+  const accountLimit = perAccount(240);
+  app.use('/api', (req, res, next) => (req.path.startsWith('/rider/') ? next() : authenticate(req, res, next)));
+  app.use('/api', (req, res, next) => (req.path.startsWith('/rider/') ? next() : accountLimit(req, res, next)));
 
   app.get('/api/agent-tokens', (req, res) => res.json(store.agentTokens(req.user)));
   app.post('/api/agent-tokens', perAccount(6), (req, res) => {
@@ -283,6 +308,7 @@ export function createApp(store, {
 
   app.get('/api/cart', (req, res) => res.json(store.loadCart(req.user)));
   app.delete('/api/cart', (req, res) => res.json(store.clearCart(req.user)));
+  app.put('/api/cart/fulfillment', (req, res) => res.json(store.setCartFulfillment(req.user, schemas.fulfillment.parse(req.body))));
   app.post('/api/cart/group', (req, res) => res.json(store.inviteGroup(req.user)));
   app.delete('/api/cart/group', (req, res) => { store.closeGroup(req.user); res.sendStatus(204); });
   app.get('/api/group', (req, res) => res.json(store.groupMenu(req.user, schemas.capability.parse(req.get('X-Twiggy-Group')))));
@@ -351,13 +377,15 @@ export function createApp(store, {
     const id = schemas.orderId.parse(req.params.id);
     const first = store.trackOrder(req.user, id);
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
-    let status;
+    let lastSnapshot = '';
     function publish(order) {
-      if (order.status !== status) {
-        status = order.status;
-        res.write(`data: ${JSON.stringify({ id, status })}\n\n`);
+      const payload = { id, status: order.status, ...(order.delivery_agent && { delivery_agent: order.delivery_agent }) };
+      const snap = JSON.stringify(payload);
+      if (snap !== lastSnapshot) {
+        lastSnapshot = snap;
+        res.write(`data: ${snap}\n\n`);
       }
-      if (['DELIVERED', 'CANCELLED'].includes(status)) res.end();
+      if (['DELIVERED', 'CANCELLED'].includes(order.status)) res.end();
     }
     publish(first);
     if (!res.writableEnded) {
