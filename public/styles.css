@@ -749,11 +749,18 @@ dialog::backdrop { background: #0f291c66; }
 }
 @keyframes twiggy-spin { to { transform: rotate(360deg); } }
 .auth-forgot-row { display: flex; justify-content: flex-end; margin: -.35rem 0 .2rem; }
-.link-btn {
-  background: transparent; border: 0; color: var(--accent); padding: .15rem .1rem;
+button.link-btn {
+  background: transparent; border: 0; color: var(--accent); padding: .2rem .25rem;
   font-size: .82rem; font-weight: 700; cursor: pointer; text-decoration: none;
+  border-radius: .35rem; box-shadow: none; min-height: auto; width: auto;
+  transition: color .15s ease, background-color .15s ease;
 }
-.link-btn:hover { text-decoration: underline; background: transparent; }
+button.link-btn:hover:not(:disabled) {
+  background: #ecfdf5; color: #065f46; text-decoration: underline; text-underline-offset: 2px;
+}
+button.link-btn:active:not(:disabled) {
+  background: #d1fae5; color: #064e3b;
+}
 #forgot-form, #reset-form { display: grid; gap: .65rem; }
 .docs-wrap { display: grid; gap: 1rem; }
 .docs-filter-row input { width: 100%; }
