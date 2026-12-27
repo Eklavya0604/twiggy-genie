@@ -383,4 +383,24 @@ test('shared chat ignores solo default budget so friends can add items when no e
   const cart = await srv.api('/cart', { token: host });
   assert.equal(cart.data.max_total, null);
   assert.ok(cart.data.total > 500);
+
+  // Guest chat commands work safely: "add <qty> <dish>", "cart", and host-only block.
+  const cmdAdd = await srv.api('/shared/messages', {
+    method: 'POST', headers: { 'X-Twiggy-Share': collab.data.key },
+    body: { name: 'Neha', message: `add 1 ${view.data.group.dishes[0].name}` },
+  });
+  assert.equal(cmdAdd.status, 201);
+  assert.ok(cmdAdd.data.guest_messages.some(m => m.kind === 'cart' && m.name === 'Neha'));
+
+  const cmdCart = await srv.api('/shared/messages', {
+    method: 'POST', headers: { 'X-Twiggy-Share': collab.data.key },
+    body: { name: 'Neha', message: 'cart' },
+  });
+  assert.ok(cmdCart.data.guest_messages.some(m => m.kind === 'bot' && /Shared cart/.test(m.message)));
+
+  const cmdCheckout = await srv.api('/shared/messages', {
+    method: 'POST', headers: { 'X-Twiggy-Share': collab.data.key },
+    body: { name: 'Neha', message: 'place order' },
+  });
+  assert.ok(cmdCheckout.data.guest_messages.some(m => m.kind === 'bot' && /Only the host/.test(m.message)));
 });

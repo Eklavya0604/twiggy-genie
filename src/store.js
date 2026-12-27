@@ -1047,18 +1047,99 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
     },
     postSharedMessage(key, { name, message }) {
       return transaction(() => {
-        const row = get(`SELECT s.conversation_id, s.allow_group, s.guest_messages
-          FROM shared_chats s WHERE s.key_hash = ? AND s.expires_at > ?`,
+        const row = get(`SELECT s.conversation_id, s.allow_group, s.guest_messages, c.user_id AS owner_id
+          FROM shared_chats s JOIN conversations c ON c.id = s.conversation_id
+          WHERE s.key_hash = ? AND s.expires_at > ?`,
         createHash('sha256').update(key).digest('hex'), now());
         if (!row) throw new CommerceError(404, 'SHARE_NOT_FOUND', 'This link is invalid, expired or revoked.');
         if (!row.allow_group) throw new CommerceError(403, 'SHARE_READ_ONLY', 'This link is read-only.');
         const time = now();
+        const owner = currentUser(row.owner_id);
         const messages = JSON.parse(row.guest_messages || '[]');
-        messages.push({ name, message, kind: 'message', created_at: new Date(time).toISOString() });
+        const trimmedMsg = message.trim();
+
+        const hostOnly = /^(?:please\s+)?(?:clear(?:\s+(?:the|my))?\s+cart|place(?:\s+(?:the|my))?\s+order|check\s*out|confirm|cancel(?:\s+(?:the|my))?\s+order)[.! ]*$/i;
+        if (hostOnly.test(trimmedMsg)) {
+          const reply = 'Only the host can clear the cart, check out, or cancel the order.';
+          messages.push({ name, message: trimmedMsg, kind: 'message', created_at: new Date(time).toISOString() });
+          messages.push({ name: 'Genie', message: reply, kind: 'bot', created_at: new Date(time).toISOString() });
+          const next = messages.slice(-100);
+          run('UPDATE shared_chats SET guest_messages = ? WHERE conversation_id = ?', JSON.stringify(next), row.conversation_id);
+          return { sent: true, guest_messages: next };
+        }
+
+        if (/^(?:(?:show|view)\s+(?:the\s+|our\s+)?)?cart[?!. ]*$/i.test(trimmedMsg)) {
+          const cart = loadCart(owner);
+          const reply = cart.items.length
+            ? `Shared cart (₹${cart.total}): ${cart.items.map(i => `${i.quantity} × ${i.name}`).join(', ')}.`
+            : 'The shared cart is empty — waiting for the host to pick a restaurant.';
+          messages.push({ name, message: trimmedMsg, kind: 'message', created_at: new Date(time).toISOString() });
+          messages.push({ name: 'Genie', message: reply, kind: 'bot', created_at: new Date(time).toISOString() });
+          const next = messages.slice(-100);
+          run('UPDATE shared_chats SET guest_messages = ? WHERE conversation_id = ?', JSON.stringify(next), row.conversation_id);
+          return { sent: true, guest_messages: next };
+        }
+
+        const addMatch = /^(?:please\s+)?add\s+(?:(one|two|three|four|five|[1-5])\s*(?:x|×)?\s+)?(.+?)(?:\s*\(([^()]{1,160})\))?[.! ]*$/i.exec(trimmedMsg);
+        if (addMatch) {
+          const wordNums = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+          const qty = addMatch[1] ? (wordNums[addMatch[1].toLowerCase()] ?? Number(addMatch[1])) : 1;
+          const rawDish = addMatch[2].trim().toLowerCase();
+          const note = addMatch[3]?.trim() || undefined;
+          const cart = loadCart(owner);
+          if (cart.restaurant_id && rawDish.length >= 2) {
+            try {
+              orderableRestaurant(cart.restaurant_id, owner);
+              const fullMenu = getMenu(owner, cart.restaurant_id, { diet: 'any', exclude_allergens: [] });
+              const exact = fullMenu.dishes.find(d => d.name.toLowerCase() === rawDish);
+              const matches = exact ? [exact] : fullMenu.dishes.filter(d => d.name.toLowerCase().includes(rawDish));
+              if (matches.length === 1) {
+                const dish = matches[0];
+                try {
+                  checkDish(dish, owner);
+                  const existing = cart.items.find(item => item.id === dish.id);
+                  const nextQty = (existing?.quantity ?? 0) + qty;
+                  if (nextQty > 99) throw new CommerceError(409, 'QUANTITY_LIMIT', 'Quantity cannot exceed 99 per dish.');
+                  const maxTotal = cart.max_total ?? null;
+                  checkBudget(cart.total - (existing?.subtotal ?? 0) + dish.price * nextQty, maxTotal);
+                  run(`INSERT INTO carts (user_id, max_total, version) VALUES (?, ?, 1) ON CONFLICT(user_id)
+                    DO UPDATE SET version = carts.version + 1`, owner.id, maxTotal);
+                  run(`INSERT INTO cart_items (user_id, dish_id, quantity, added_by, note) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, dish_id)
+                    DO UPDATE SET quantity = excluded.quantity,
+                      added_by = COALESCE(cart_items.added_by, excluded.added_by),
+                      note = COALESCE(excluded.note, cart_items.note)`,
+                  owner.id, dish.id, nextQty, name, note ?? null);
+                  invalidateCheckout(owner.id);
+                  const logText = `Added ${qty} × ${dish.name}${note ? ` (${note})` : ''}`;
+                  messages.push({ name, message: logText, kind: 'cart', created_at: new Date(time).toISOString() });
+                  const next = messages.slice(-100);
+                  run('UPDATE shared_chats SET guest_messages = ? WHERE conversation_id = ?', JSON.stringify(next), row.conversation_id);
+                  run('INSERT INTO chat_turns(conversation_id, message, answer) VALUES(?, ?, ?)',
+                    row.conversation_id, `[Group · ${name}] ${logText}`, 'Added to your cart.');
+                  run('UPDATE conversations SET updated = ? WHERE id = ?', time, row.conversation_id);
+                  return { sent: true, guest_messages: next };
+                } catch (err) {
+                  if (err instanceof CommerceError) {
+                    messages.push({ name, message: trimmedMsg, kind: 'message', created_at: new Date(time).toISOString() });
+                    messages.push({ name: 'Genie', message: `Couldn’t add ${dish.name}: ${err.message}`, kind: 'bot', created_at: new Date(time).toISOString() });
+                    const next = messages.slice(-100);
+                    run('UPDATE shared_chats SET guest_messages = ? WHERE conversation_id = ?', JSON.stringify(next), row.conversation_id);
+                    return { sent: true, guest_messages: next };
+                  }
+                  throw err;
+                }
+              }
+            } catch (err) {
+              if (!(err instanceof CommerceError)) throw err;
+            }
+          }
+        }
+
+        messages.push({ name, message: trimmedMsg, kind: 'message', created_at: new Date(time).toISOString() });
         const trimmed = messages.slice(-100);
         run('UPDATE shared_chats SET guest_messages = ? WHERE conversation_id = ?', JSON.stringify(trimmed), row.conversation_id);
         run('INSERT INTO chat_turns(conversation_id, message, answer) VALUES(?, ?, ?)',
-          row.conversation_id, `[Friend · ${name}] ${message}`, 'Shared with your group.');
+          row.conversation_id, `[Friend · ${name}] ${trimmedMsg}`, 'Shared with your group.');
         run('UPDATE conversations SET updated = ? WHERE id = ?', time, row.conversation_id);
         return { sent: true, guest_messages: trimmed };
       });

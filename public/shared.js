@@ -84,8 +84,12 @@ function renderData(snapshot) {
         if (turn.answer) historyEl.append(el('div', turn.answer, 'bubble'));
       }
       for (const entry of snapshot.guest_messages ?? []) {
-        const prefix = entry.kind === 'cart' ? 'Group' : 'Friend';
-        historyEl.append(el('div', `[${prefix} · ${entry.name}] ${entry.message}`, 'bubble group-msg'));
+        if (entry.kind === 'bot') {
+          historyEl.append(el('div', entry.message, 'bubble'));
+        } else {
+          const prefix = entry.kind === 'cart' ? 'Group' : 'Friend';
+          historyEl.append(el('div', `[${prefix} · ${entry.name}] ${entry.message}`, 'bubble group-msg'));
+        }
       }
     }
     historyEl.scrollTop = historyEl.scrollHeight;
