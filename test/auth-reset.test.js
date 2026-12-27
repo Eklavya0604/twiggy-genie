@@ -32,8 +32,9 @@ test('forgot-password avoids enumeration, sends reset link, rotates password, an
     assert.equal(known.status, 200);
     assert.equal((await known.json()).email_configured, true);
     assert.equal(sent.length, 1);
-    const token = /#reset=([A-Za-z0-9_-]{43})$/.exec(sent[0].resetUrl)?.[1];
+    const token = /[?#]reset=([A-Za-z0-9_-]{43})$/.exec(sent[0].resetUrl)?.[1];
     assert.ok(token);
+    assert.match(sent[0].resetUrl, /\?reset=/);
 
     // Resetting password succeeds and revokes old session.
     const reset = await post('/auth/reset-password', { token, password: 'new-password-2' });

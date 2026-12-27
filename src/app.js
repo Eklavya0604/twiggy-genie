@@ -181,7 +181,7 @@ export function createApp(store, {
       const exists = store.createPasswordReset(email, cred.hash);
       if (exists) {
         const origin = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
-        const resetUrl = `${origin}/#reset=${cred.token}`;
+        const resetUrl = `${origin}/?reset=${cred.token}`;
         try {
           if (sendResetEmail) {
             await sendResetEmail({ to: email, resetUrl });
@@ -197,6 +197,13 @@ export function createApp(store, {
                 to: [email],
                 subject: 'Reset your Twiggy Genie password',
                 text: `Reset your Twiggy Genie password (valid for 15 minutes):\n\n${resetUrl}\n\nIf you did not request this, you can safely ignore this email.`,
+                html: `<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:20px">
+                  <h2 style="color:#065f46">Reset your Twiggy Genie password</h2>
+                  <p>Click the button below to choose a new password. This link expires in 15 minutes.</p>
+                  <p style="margin:24px 0"><a href="${resetUrl}" style="background:#047857;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block">Reset password</a></p>
+                  <p style="color:#64748b;font-size:13px">Or paste this link into your browser:<br>${resetUrl}</p>
+                  <p style="color:#64748b;font-size:12px">If you did not request this, you can safely ignore this email.</p>
+                </div>`,
               }),
               signal: AbortSignal.timeout(10_000),
             });

@@ -1422,8 +1422,21 @@ async function send(message) {
   }
 }
 
-let resetToken = /^#reset=([A-Za-z0-9_-]{43})$/.exec(location.hash)?.[1] ?? null;
+function readResetToken() {
+  const fromQuery = new URLSearchParams(location.search).get('reset');
+  if (fromQuery && /^[A-Za-z0-9_-]{43}$/.test(fromQuery)) return fromQuery;
+  const fromHash = /[#&]reset=([A-Za-z0-9_-]{43})(?:&|$)/.exec(location.hash)?.[1];
+  return fromHash ?? null;
+}
+let resetToken = readResetToken();
+if (resetToken) history.replaceState(null, '', location.pathname);
 function setAuthView(view) {
+  if (view === 'reset') {
+    const loader = byId('boot-loading');
+    if (loader) loader.hidden = true;
+    byId('welcome').hidden = false;
+    byId('workspace').hidden = true;
+  }
   byId('auth-form').hidden = view !== 'auth';
   byId('forgot-form').hidden = view !== 'forgot';
   byId('reset-form').hidden = view !== 'reset';
@@ -1436,6 +1449,14 @@ function setAuthView(view) {
   else byId('auth-title').textContent = signup ? 'Create an account' : 'Sign in';
 }
 if (resetToken) setAuthView('reset');
+window.addEventListener('hashchange', () => {
+  const nextToken = readResetToken();
+  if (nextToken) {
+    resetToken = nextToken;
+    history.replaceState(null, '', location.pathname);
+    setAuthView('reset');
+  }
+});
 byId('forgot-open')?.addEventListener('click', () => {
   byId('forgot-form').elements.email.value = authForm.elements.email.value;
   setAuthView('forgot');
@@ -1890,14 +1911,16 @@ try {
     const btn = byId('google-login');
     if (btn) btn.hidden = !enabled;
   }).catch(() => {});
-  if (profile) {
+  if (resetToken) {
+    setAuthView('reset');
+  } else if (profile) {
     const hashTab = { '#menu': 'explore', '#cart': 'cart', '#orders': 'orders', '#account': 'account' }[location.hash];
     const initialTab = groupKey ? 'cart' : (hashTab ?? 'explore');
     document.querySelector(`[data-tab="${initialTab}"]`)?.click();
     detectNearestCity();
     getSwRegistration().then(() => refreshAlertsUI());
   }
-  if (profile && !messages.children.length) {
+  if (!resetToken && profile && !messages.children.length) {
     function runPreferenceChatWizard() {
       const draft = {
         city: profile.city ?? 'Bengaluru',
