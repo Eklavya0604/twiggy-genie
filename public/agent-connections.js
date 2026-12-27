@@ -53,10 +53,20 @@ export function setupAgentConnections(api) {
       mcpServers: {
         twiggy: {
           command: 'npx',
-          args: ['-y', 'mcp-remote', mcpUrl, '--header', 'Authorization: Bearer <YOUR_TOKEN>'],
+          args: ['-y', 'mcp-remote', mcpUrl],
         },
       },
     }, null, 2);
+    byId('opencode-config').textContent = JSON.stringify({
+      mcp: {
+        twiggy: {
+          type: 'remote',
+          url: mcpUrl,
+          enabled: true,
+        },
+      },
+    }, null, 2);
+    byId('inspector-cmd').textContent = `npx --yes @modelcontextprotocol/inspector --cli ${mcpUrl} --transport http --method tools/list --header "Authorization: Bearer <YOUR_TOKEN>"`;
     byId('agent-name').value = '';
     byId('generate-agent').disabled = false;
     notice.textContent = '';
@@ -93,14 +103,27 @@ export function setupAgentConnections(api) {
       }
     };
   }
-  byId('copy-agent-config').onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(byId('agent-config').textContent);
-      notice.textContent = 'Claude Desktop config copied.';
-    } catch {
-      notice.textContent = 'Select the config block and copy it manually.';
-    }
-  };
+  for (const [button, preId, label] of [
+    ['copy-agent-config', 'agent-config', 'Claude Desktop config copied.'],
+    ['copy-opencode-config', 'opencode-config', 'OpenCode config copied.'],
+    ['copy-inspector-cmd', 'inspector-cmd', 'MCP Inspector command copied.'],
+  ]) {
+    byId(button).onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(byId(preId).textContent);
+        notice.textContent = label;
+      } catch {
+        notice.textContent = 'Select the code block and copy it manually.';
+      }
+    };
+  }
   byId('agent-done').onclick = () => dialog.close();
+  for (const navBtn of dialog.querySelectorAll('.agent-nav-btn')) {
+    navBtn.onclick = () => {
+      const target = navBtn.dataset.doc;
+      for (const btn of dialog.querySelectorAll('.agent-nav-btn')) btn.classList.toggle('active', btn === navBtn);
+      for (const panel of dialog.querySelectorAll('[data-doc-panel]')) panel.hidden = panel.dataset.docPanel !== target;
+    };
+  }
   dialog.onclose = () => { view++; forgetSecret(); list.replaceChildren(); };
 }

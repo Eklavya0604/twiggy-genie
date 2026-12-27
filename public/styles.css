@@ -256,7 +256,16 @@ details label { margin: .5rem 0; }
 .account-stat { display: flex; justify-content: space-between; padding: .48rem 0; border-bottom: 1px solid #ebf2ed; font-size: .88rem; gap: .75rem; }
 .account-stat strong { color: #14532d; text-align: right; }
 .account-actions-stack { display: grid; gap: .5rem; margin-top: .9rem; }
-#agent-config { overflow: auto; padding: .6rem; background: #f2f7f3; border: 1px solid var(--border); border-radius: .6rem; }
+#agent-config, .code-box {
+  margin: .45rem 0 0; overflow-x: auto; padding: .75rem .9rem;
+  background: #0f291c; color: #dcfce7; border: 1px solid #14532d;
+  border-radius: .65rem; font: 500 .78rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: pre;
+}
+.setup-block { margin-top: .85rem; padding-top: .75rem; border-top: 1px solid var(--border); }
+.setup-block-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.setup-block-head button { padding: .3rem .65rem; font-size: .78rem; }
+#agent-dialog code { background: #eaf5ee; color: #14532d; padding: .1rem .32rem; border-radius: .3rem; font-size: .82em; }
 [role="alert"] { color: #b91c1c; margin-bottom: 0; }
 dialog { border: 1px solid var(--border); border-radius: 1.1rem; width: min(32rem, calc(100vw - 2rem)); padding: 1.5rem; box-shadow: 0 20px 45px #0f291c2b; }
 dialog::backdrop { background: #0f291c66; }
@@ -320,17 +329,36 @@ dialog::backdrop { background: #0f291c66; }
   .pf-nav-btn { white-space: nowrap; }
   #edit-profile, .addr-add-grid { grid-template-columns: 1fr; }
 }
-#agent-dialog { display: grid; gap: .75rem; }
+#agent-dialog {
+  width: min(62rem, calc(100vw - 2rem));
+  padding: 0; overflow: hidden;
+  border-radius: 1.3rem; border: 1px solid #cfe3d5; background: #fff;
+}
 #agent-dialog:not([open]) { display: none; }
-#agent-dialog h2, #agent-dialog h3, #agent-dialog p { margin: 0; }
-#agent-dialog form { display: grid; gap: .55rem; }
-#agent-dialog button[type="submit"], #agent-dialog > .quiet { justify-self: start; }
-#agent-secret { display: grid; gap: .5rem; padding: .85rem; background: #f0fdf4; border: 1px solid #86efac; border-radius: .75rem; }
-#agent-dialog details { padding: .75rem .9rem; background: #f7fbf8; border: 1px solid var(--border); border-radius: .75rem; }
-#agent-dialog details summary { cursor: pointer; font-weight: 650; color: #14532d; }
-#agent-dialog details p { margin: .55rem 0; }
-#agent-connections .line { align-items: center; padding: .6rem .75rem; border: 1px solid var(--border); border-radius: .7rem; background: #fafdfb; }
-#agent-dialog #agent-done { justify-self: end; margin-top: .25rem; }
+#agent-dialog::backdrop { background: #f2f8f4e8; backdrop-filter: blur(8px); }
+.agent-eyebrow { color: #bbf7d0; margin-bottom: .25rem; }
+.agent-docs-layout { min-height: 29rem; }
+.agent-docs-content { max-height: 72dvh; overflow: auto; }
+.agent-nav-btn {
+  text-align: left; background: transparent; color: #1f3b2b; border: 0;
+  border-radius: .55rem; padding: .55rem .7rem; font-size: .88rem; font-weight: 550;
+}
+.agent-nav-btn:hover:not(:disabled) { background: #e8f5ec; }
+.agent-nav-btn.active { background: #dcfce7; color: #14532d; font-weight: 700; }
+.doc-url-row { display: flex; gap: .5rem; align-items: center; margin: .6rem 0 .25rem; }
+.doc-url-row input { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .86rem; }
+.doc-url-row button { flex-shrink: 0; }
+.doc-token-form { display: flex; gap: .6rem; align-items: flex-end; flex-wrap: wrap; margin: .75rem 0; }
+.doc-token-form label { flex: 1; min-width: 14rem; }
+.doc-table { width: 100%; border-collapse: collapse; margin-top: .75rem; font-size: .84rem; }
+.doc-table th, .doc-table td { text-align: left; padding: .55rem .5rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+.doc-table th { color: var(--muted); font-size: .74rem; text-transform: uppercase; letter-spacing: .06em; }
+#agent-secret { display: grid; gap: .5rem; padding: .85rem; margin: .65rem 0; background: #f0fdf4; border: 1px solid #86efac; border-radius: .75rem; }
+#agent-connections .line { align-items: center; padding: .6rem .75rem; border: 1px solid var(--border); border-radius: .7rem; background: #fafdfb; margin-bottom: .45rem; }
+@media (max-width: 720px) {
+  .agent-nav-btn { white-space: nowrap; }
+  .doc-url-row { flex-direction: column; align-items: stretch; }
+}
 .invoice { max-width: 42rem; margin: 2rem auto; }
 .bubble.group-msg {
   align-self: flex-start; background: #ecfdf5; border: 1px dashed #6ee7b7;

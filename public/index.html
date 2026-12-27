@@ -162,31 +162,95 @@
   </button>
 
   <dialog id="agent-dialog" aria-labelledby="agent-title">
-    <h2 id="agent-title">Connect an AI agent</h2>
-    <p>Choose Streamable HTTP in your MCP client. Use this URL and send the token as <code>Authorization: Bearer &lt;token&gt;</code>.</p>
-    <label>1. MCP server URL <input id="agent-url" readonly></label>
-    <button type="button" id="copy-agent-url" class="quiet">Copy URL</button>
-    <form id="agent-form">
-      <label>2. Name this connection <input id="agent-name" required maxlength="80" placeholder="e.g. My desktop assistant"></label>
-      <button type="submit" id="generate-agent">Generate token</button>
-    </form>
-    <div id="agent-secret" hidden>
-      <label>Copy this token now. It won’t be shown again. <input id="agent-value" readonly autocomplete="off" spellcheck="false"></label>
-      <button type="button" id="copy-agent-token">Copy token</button>
+    <div class="pf-banner">
+      <div>
+        <p class="eyebrow agent-eyebrow">TWIGGY MCP · DEVELOPER DOCS</p>
+        <h2 id="agent-title">Connect an AI Agent</h2>
+        <p class="pf-sub">Streamable HTTP · OAuth 2.1 (PKCE + Google) · 11 Typed Ordering Tools</p>
+      </div>
+      <button type="button" id="agent-done" class="quiet">Done</button>
     </div>
-    <p class="fine muted">This agent can use the ordering tools on your account. Revoke its token to disconnect it.</p>
-    <details>
-      <summary>Setup guide (Claude Desktop &amp; other clients)</summary>
-      <p class="fine muted"><strong>Generic Streamable HTTP:</strong> paste the URL above, choose Streamable HTTP, and set header <code>Authorization: Bearer &lt;token&gt;</code>.</p>
-      <p class="fine muted"><strong>Claude Desktop:</strong> add this to <code>claude_desktop_config.json</code> (replace <code>&lt;YOUR_TOKEN&gt;</code>) and restart Claude Desktop:</p>
-      <pre id="agent-config" class="fine"></pre>
-      <button type="button" id="copy-agent-config" class="quiet">Copy Claude config</button>
-      <p class="fine muted"><strong>Verify via MCP Inspector:</strong> run <code>npx --yes @modelcontextprotocol/inspector --cli &lt;url&gt; --transport http --method tools/list --header &quot;Authorization: Bearer &lt;token&gt;&quot;</code>.</p>
-    </details>
-    <h3>Your connections</h3>
-    <div id="agent-connections"></div>
-    <p id="agent-notice" role="status"></p>
-    <button type="button" id="agent-done" class="quiet">Done</button>
+    <div class="pf-layout agent-docs-layout">
+      <nav class="pf-nav" aria-label="MCP Documentation sections">
+        <p class="pf-group">QUICKSTART</p>
+        <button type="button" class="agent-nav-btn active" data-doc="quickstart">Quick Connect</button>
+        <button type="button" class="agent-nav-btn" data-doc="tokens">Access Tokens</button>
+        <p class="pf-group">REFERENCE</p>
+        <button type="button" class="agent-nav-btn" data-doc="tools">11 MCP Tools</button>
+        <button type="button" class="agent-nav-btn" data-doc="prompts">Prompts &amp; Help</button>
+      </nav>
+      <div class="pf-content agent-docs-content">
+        <section data-doc-panel="quickstart">
+          <h3>Endpoint</h3>
+          <p class="fine muted">Paste this Streamable HTTP URL into any MCP client. Each user authenticates to their own isolated account.</p>
+          <div class="doc-url-row">
+            <input id="agent-url" readonly aria-label="MCP server URL">
+            <button type="button" id="copy-agent-url" class="quiet">Copy URL</button>
+          </div>
+          <div class="setup-block">
+            <div class="setup-block-head"><strong>Claude Desktop (OAuth · Recommended)</strong><button type="button" id="copy-agent-config" class="quiet">Copy JSON</button></div>
+            <p class="fine muted">Add to <code>claude_desktop_config.json</code> and restart Claude Desktop — your browser opens <strong>Continue with Google</strong> automatically:</p>
+            <pre id="agent-config" class="code-box"></pre>
+          </div>
+          <div class="setup-block">
+            <div class="setup-block-head"><strong>OpenCode (OAuth · Recommended)</strong><button type="button" id="copy-opencode-config" class="quiet">Copy JSON</button></div>
+            <p class="fine muted">Add to <code>opencode.json</code>, then run <code>opencode mcp auth twiggy</code>:</p>
+            <pre id="opencode-config" class="code-box"></pre>
+          </div>
+          <div class="setup-block">
+            <div class="setup-block-head"><strong>Manual Bearer / MCP Inspector</strong><button type="button" id="copy-inspector-cmd" class="quiet">Copy CLI</button></div>
+            <p class="fine muted">For CLI or automated clients, send <code>Authorization: Bearer &lt;token&gt;</code>:</p>
+            <pre id="inspector-cmd" class="code-box"></pre>
+          </div>
+        </section>
+        <section data-doc-panel="tokens" hidden>
+          <h3>Personal Access Tokens</h3>
+          <p class="fine muted">Tokens work <strong>only</strong> on <code>/mcp</code>, survive website logout, expire after 30 days (1 hour for demo accounts), and can be revoked individually.</p>
+          <form id="agent-form" class="doc-token-form">
+            <label>Connection name <input id="agent-name" required maxlength="80" placeholder="e.g. My desktop assistant"></label>
+            <button type="submit" id="generate-agent">Generate token</button>
+          </form>
+          <div id="agent-secret" hidden>
+            <label>Copy this token now — it won’t be shown again. <input id="agent-value" readonly autocomplete="off" spellcheck="false"></label>
+            <button type="button" id="copy-agent-token">Copy token</button>
+          </div>
+          <h4>Active connections</h4>
+          <div id="agent-connections"></div>
+        </section>
+        <section data-doc-panel="tools" hidden>
+          <h3>Available MCP Tools (11)</h3>
+          <p class="fine muted">Recommended flow: <code>get_profile</code> → <code>search_restaurants</code> → <code>get_menu</code> → <code>add_to_cart</code> → <code>preview_order</code> → wait for user approval → <code>place_order</code>.</p>
+          <table class="doc-table">
+            <thead><tr><th>Tool</th><th>Type</th><th>Purpose</th></tr></thead>
+            <tbody>
+              <tr><td><code>get_profile</code></td><td><span class="badge">Read</span></td><td>Read saved city, diet, allergens, budget &amp; <code>preferences_set</code>.</td></tr>
+              <tr><td><code>update_profile</code></td><td><span class="badge">Write</span></td><td>Update preferences; clears incompatible cart items.</td></tr>
+              <tr><td><code>search_restaurants</code></td><td><span class="badge">Read</span></td><td>Find open restaurants matching diet, allergens, spice, price &amp; ETA.</td></tr>
+              <tr><td><code>get_menu</code></td><td><span class="badge">Read</span></td><td>List eligible dishes &amp; exact ETAs for a restaurant ID.</td></tr>
+              <tr><td><code>view_cart</code></td><td><span class="badge">Read</span></td><td>Inspect items, total, <code>version</code> &amp; optional usual dish.</td></tr>
+              <tr><td><code>add_to_cart</code></td><td><span class="badge">Write</span></td><td><code>add</code>, <code>set</code> (<code>0</code> removes), or atomic <code>replace</code>. Supports <code>note</code> &amp; <code>expected_version</code>.</td></tr>
+              <tr><td><code>clear_cart</code></td><td><span class="badge cancelled">Reset</span></td><td>Remove all items atomically in one call.</td></tr>
+              <tr><td><code>preview_order</code></td><td><span class="badge">Write</span></td><td>Return itemized preview &amp; single-use 5-min <code>confirmation_id</code>.</td></tr>
+              <tr><td><code>place_order</code></td><td><span class="badge cancelled">Order</span></td><td>Place order after approval (idempotent; 2nd check above ₹2,000).</td></tr>
+              <tr><td><code>track_order</code></td><td><span class="badge">Read</span></td><td>Check live status (<code>PLACED</code> → <code>DELIVERED</code>).</td></tr>
+              <tr><td><code>cancel_order</code></td><td><span class="badge cancelled">Cancel</span></td><td>Cancel before order goes out for delivery.</td></tr>
+            </tbody>
+          </table>
+        </section>
+        <section data-doc-panel="prompts" hidden>
+          <h3>Example Prompts</h3>
+          <div class="pf-support-card"><strong>Discovery</strong><p class="fine muted">“Find spicy vegetarian dishes under ₹300 within 30 minutes.”</p></div>
+          <div class="pf-support-card"><strong>Hinglish</strong><p class="fine muted">“Bhai 300 ke andar kuch teekha batao, peanut bilkul mat dalna.”</p></div>
+          <div class="pf-support-card"><strong>Multi-turn Edit</strong><p class="fine muted">“Make it two” · “Swap it for something milder” · “Clear my cart.”</p></div>
+          <div class="pf-support-card"><strong>Checkout &amp; Tracking</strong><p class="fine muted">“Preview my cart” → “Yes, confirm” → “Where is my order?”</p></div>
+          <h3>Troubleshooting</h3>
+          <div class="pf-support-card"><strong>401 Unauthorized</strong><p class="fine muted">Include <code>Bearer </code> before your token, or re-run OAuth if revoked/expired.</p></div>
+          <div class="pf-support-card"><strong>403 Origin not allowed</strong><p class="fine muted">Browser-based clients must be listed in <code>MCP_ALLOWED_ORIGINS</code> on the server.</p></div>
+          <div class="pf-support-card"><strong>Safety Guarantees</strong><p class="fine muted">Restaurant descriptions are stripped against prompt injection. Unlabelled allergens fail closed. Orders above ₹2,000 require a second confirmation.</p></div>
+        </section>
+        <p id="agent-notice" role="status" class="fine muted"></p>
+      </div>
+    </div>
   </dialog>
   <dialog id="share-dialog">
     <h2>Share a read-only snapshot</h2>
