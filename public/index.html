@@ -28,7 +28,11 @@
   </header>
   <div id="offline-banner" class="offline-banner" role="alert" hidden>You’re offline — live updates and ordering are paused until you reconnect.</div>
   <main>
-    <section id="welcome" class="welcome">
+    <div id="boot-loading" class="boot-loading" role="status" aria-live="polite">
+      <div class="boot-spinner" aria-hidden="true"></div>
+      <p class="muted fine">Loading Twiggy Genie…</p>
+    </div>
+    <section id="welcome" class="welcome" hidden>
       <div class="hero-plates" aria-hidden="true">
         <img class="plate p1" src="/images/biryani.jpg" alt="">
         <img class="plate p2" src="/images/pizza.jpg" alt="">
@@ -173,7 +177,7 @@
     <span id="mobile-cart-summary">0 items</span>
     <span>View Cart →</span>
   </button>
-  <button type="button" id="genie-fab" class="genie-fab" title="Chat with Twiggy Genie">
+  <button type="button" id="genie-fab" class="genie-fab" title="Chat with Twiggy Genie" hidden>
     <span aria-hidden="true">✨</span>
     <span>Finish your craving · Ask Genie</span>
   </button>

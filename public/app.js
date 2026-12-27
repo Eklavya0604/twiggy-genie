@@ -116,9 +116,13 @@ function detectNearestCity() {
 
 function showAccount(nextProfile) {
   profile = nextProfile;
+  const loader = byId('boot-loading');
+  if (loader) loader.hidden = true;
   byId('welcome').hidden = Boolean(profile);
   byId('workspace').hidden = !profile;
   byId('account-actions').hidden = !profile;
+  const fab = byId('genie-fab');
+  if (fab) fab.hidden = !profile;
   byId('delivery-city').textContent = profile ? `DELIVERING IN ${profile.city.toUpperCase()}` : '';
 }
 
@@ -131,7 +135,10 @@ function clearPreview() {
 
 async function connect() {
   const response = await request('/profile');
-  if (response.status === 401) return;
+  if (response.status === 401) {
+    showAccount(null);
+    return;
+  }
   if (!response.ok) throw new Error('Could not load your profile.');
   showAccount(await response.json());
   renderCart(await json('/cart'));
@@ -1234,7 +1241,7 @@ byId('account-edit-profile')?.addEventListener('click', () => {
 byId('account-connect-agent')?.addEventListener('click', () => byId('connect-agent').click());
 
 try {
-  const config = await json('/cities');
+  const [config] = await Promise.all([json('/cities'), connect()]);
   cities = config.cities;
   setupPreferences('signup-profile');
   for (const field of byId('signup-profile').querySelectorAll('input, select')) field.disabled = true;
@@ -1243,7 +1250,6 @@ try {
     const btn = byId('google-login');
     if (btn) btn.hidden = !enabled;
   }).catch(() => {});
-  await connect();
   if (profile) {
     const initialTab = groupKey ? 'cart' : location.hash === '#orders' ? 'orders' : 'explore';
     document.querySelector(`[data-tab="${initialTab}"]`)?.click();
@@ -1343,5 +1349,8 @@ try {
     append(card);
   }
 } catch (error) {
+  const loader = byId('boot-loading');
+  if (loader) loader.hidden = true;
+  byId('welcome').hidden = false;
   byId('auth-error').textContent = error.message;
 }

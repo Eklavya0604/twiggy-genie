@@ -402,20 +402,20 @@ byId('pf-logout').addEventListener('click', async () => {
 });
 
 try {
-  const cityConfig = await json('/cities');
+  const [cityConfig, loadedProfile] = await Promise.all([json('/cities'), json('/profile')]);
   cities = cityConfig.cities;
+  profile = loadedProfile;
   populateCities();
-  profile = await json('/profile');
+  byId('pf-loading').hidden = true;
   byId('pf-shell').hidden = false;
   byId('pf-logout').hidden = false;
   syncHeader();
   fillForm();
   selectSection(location.hash.replace('#', '') || 'preferences');
 } catch (error) {
-  if (error.status === 401) {
-    byId('pf-signed-out').hidden = false;
-  } else {
-    byId('pf-signed-out').hidden = false;
+  byId('pf-loading').hidden = true;
+  byId('pf-signed-out').hidden = false;
+  if (error.status !== 401) {
     byId('pf-signed-out').querySelector('p.muted').textContent = error.message;
   }
 }

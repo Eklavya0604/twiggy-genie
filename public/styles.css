@@ -501,3 +501,12 @@ dialog::backdrop { background: #0f291c66; }
   .pf-form-grid { grid-template-columns: 1fr; }
   .pf-back-btn { display: none; }
 }
+.boot-loading {
+  min-height: 55vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .75rem;
+}
+.boot-spinner {
+  width: 34px; height: 34px; border-radius: 50%;
+  border: 3px solid #d1fae5; border-top-color: var(--accent);
+  animation: twiggy-spin .75s linear infinite;
+}
+@keyframes twiggy-spin { to { transform: rotate(360deg); } }
