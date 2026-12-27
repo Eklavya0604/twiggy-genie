@@ -474,7 +474,7 @@ function showCartConfirm(preview, reconfirm = false) {
 
   confirmBox.replaceChildren();
   confirmBox.append(element('strong', reconfirm ? 'High-value order check (> ₹2,000)' : 'Confirm your order'));
-  confirmBox.append(element('p', `${money(preview.total)} · ${preview.eta_minutes} min ETA · ${preview.address?.label ?? profile?.address?.label ?? ''}`, 'fine muted'));
+  confirmBox.append(element('p', `${money(preview.total)} · ${preview.eta_minutes} min ETA · ${preview.address?.label ?? profile?.address?.label ?? ''} · Pay on Delivery`, 'fine muted'));
   if (reconfirm) {
     confirmBox.append(element('p', 'Please confirm one more time to place this order above ₹2,000.', 'fine'));
   }
@@ -786,7 +786,7 @@ function notifyIfHidden(orderId, stageText) {
 
 function showOrder(order) {
   const card = element('section', undefined, 'preview');
-  card.append(element('strong', 'Order placed'), element('p', `${money(order.total)} · ${order.eta_minutes} min ETA`),
+  card.append(element('strong', 'Order placed'), element('p', `${money(order.total)} · ${order.eta_minutes} min ETA · Pay on Delivery`),
     element('p', `Order ID: ${order.id}`));
   let timeline = buildOrderTimeline(order.status ?? 'PLACED');
   card.append(timeline);
@@ -1132,7 +1132,7 @@ async function loadOrdersPanel() {
       const summary = order.items.map(i => `${i.quantity}× ${i.name}`).join(', ');
       card.append(element('p', summary));
       if (order.status !== 'CANCELLED') card.append(buildOrderTimeline(order.status));
-      card.append(element('p', `${order.eta_minutes} min ETA · ${new Date(order.placed_at).toLocaleString()}`, 'muted'));
+      card.append(element('p', `${order.eta_minutes} min ETA · Pay on Delivery · ${new Date(order.placed_at).toLocaleString()}`, 'muted'));
       const actions = element('div', '', 'account-actions');
       const invoice = element('a', 'View invoice', 'quiet invoice-link');
       invoice.href = `/api/orders/${order.id}/invoice`;

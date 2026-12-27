@@ -145,13 +145,13 @@ export function createApp(store, {
       </div>
       <span class="badge${order.status === 'CANCELLED' ? ' cancelled' : order.status === 'DELIVERED' ? ' delivered' : ''}">${esc(order.status.replaceAll('_', ' '))}</span>
     </div>
-    <p class="muted fine">Order ID: ${esc(order.id)}<br>Placed: ${esc(new Date(order.placed_at).toLocaleString())}<br>Deliver to: ${esc(order.address.label)} (${order.eta_minutes} min ETA)</p>
+    <p class="muted fine">Order ID: ${esc(order.id)}<br>Placed: ${esc(new Date(order.placed_at).toLocaleString())}<br>Deliver to: ${esc(order.address.label)} (${order.eta_minutes} min ETA)<br>Payment: Pay on Delivery</p>
     <table class="invoice-table">
       <thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Subtotal</th></tr></thead>
       <tbody>${rows}</tbody>
       <tfoot><tr><td colspan="3"><strong>Total (INR)</strong></td><td><strong>₹${order.total}</strong></td></tr></tfoot>
     </table>
-    <p class="muted fine">Use your browser’s Print button (Ctrl+P) to save as PDF. Simulated demo order — no real payment charged.</p>
+    <p class="muted fine">Use your browser’s Print button (Ctrl+P) to save as PDF. Payment method: Pay on Delivery.</p>
   </main>
 </body>
 </html>`);
