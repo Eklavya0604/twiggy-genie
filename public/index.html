@@ -247,7 +247,7 @@
       <div>
         <p class="eyebrow agent-eyebrow">TWIGGY MCP · DEVELOPER DOCS</p>
         <h2 id="agent-title">Connect an AI Agent</h2>
-        <p class="pf-sub">Streamable HTTP · OAuth 2.1 (PKCE + Google) · 12 Typed Ordering Tools</p>
+        <p class="pf-sub">Streamable HTTP · OAuth 2.1 (PKCE + Google) · 13 Typed Ordering Tools</p>
       </div>
       <button type="button" id="agent-done" class="quiet">Done</button>
     </div>
@@ -257,7 +257,7 @@
         <button type="button" class="agent-nav-btn active" data-doc="quickstart">Quick Connect</button>
         <button type="button" class="agent-nav-btn" data-doc="tokens">Access Tokens</button>
         <p class="pf-group">REFERENCE</p>
-        <button type="button" class="agent-nav-btn" data-doc="tools">12 MCP Tools</button>
+        <button type="button" class="agent-nav-btn" data-doc="tools">13 MCP Tools</button>
         <button type="button" class="agent-nav-btn" data-doc="prompts">Prompts &amp; Help</button>
       </nav>
       <div class="pf-content agent-docs-content">
@@ -299,7 +299,7 @@
           <div id="agent-connections"></div>
         </section>
         <section data-doc-panel="tools" hidden>
-          <h3>Available MCP Tools (12)</h3>
+          <h3>Available MCP Tools (13)</h3>
           <p class="fine muted">Recommended flow: <code>get_profile</code> → <code>search_restaurants</code> → <code>get_menu</code> → <code>add_to_cart</code> → optional <code>set_fulfillment</code> → <code>preview_order</code> → wait for user approval → <code>place_order</code>.</p>
           <table class="doc-table">
             <thead><tr><th>Tool</th><th>Type</th><th>Purpose</th></tr></thead>
@@ -312,6 +312,7 @@
               <tr><td><code>add_to_cart</code></td><td><span class="badge">Write</span></td><td><code>add</code>, <code>set</code> (<code>0</code> removes), or atomic <code>replace</code>. Supports <code>note</code> &amp; <code>expected_version</code>.</td></tr>
               <tr><td><code>clear_cart</code></td><td><span class="badge cancelled">Reset</span></td><td>Remove all items atomically in one call.</td></tr>
               <tr><td><code>set_fulfillment</code></td><td><span class="badge">Write</span></td><td>Switch between <code>DELIVERY</code> and <code>DINE_IN</code> pre-order (exact <code>dine_in_at</code> &amp; <code>party_size</code>).</td></tr>
+              <tr><td><code>create_group_invite</code></td><td><span class="badge">Write</span></td><td>Create a 24h zero-signup collaborative link (<code>/shared.html#key</code>) for friends to chat &amp; add dishes.</td></tr>
               <tr><td><code>preview_order</code></td><td><span class="badge">Write</span></td><td>Return itemized preview, ETA &amp; single-use 5-min <code>confirmation_id</code>.</td></tr>
               <tr><td><code>place_order</code></td><td><span class="badge cancelled">Order</span></td><td>Place order after approval (idempotent; 2nd check above ₹2,000).</td></tr>
               <tr><td><code>track_order</code></td><td><span class="badge">Read</span></td><td>Check live status, payment summary, Dine-In time &amp; assigned rider GPS/name/phone.</td></tr>

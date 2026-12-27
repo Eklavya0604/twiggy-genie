@@ -590,7 +590,8 @@ export function genieHandler(store, model, now = Date.now, weatherService = null
       return true;
     };
     const client = new Client({ name: 'genie', version: '0.1.0' });
-    const server = createMcpServer(store, req.user);
+    const baseUrl = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const server = createMcpServer(store, req.user, { baseUrl });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     try {
       await server.connect(serverTransport);

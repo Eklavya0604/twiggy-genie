@@ -1,0 +1,357 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1040" width="1600" height="1040" font-family="'DM Sans', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif">
+  <rect x="0" y="0" width="1600" height="1040" rx="18" fill="#ffffff"/>
+  <rect x="1" y="1" width="1598" height="1038" rx="17" fill="none" stroke="#e2e8f0" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="800" y="46" text-anchor="middle" font-size="30" font-weight="800" fill="#0f172a" letter-spacing="-0.02em">Twiggy Genie — Data Model (SQLite WAL + Neon Postgres Sync)</text>
+  <text x="800" y="76" text-anchor="middle" font-size="15" font-weight="500" fill="#475569">20 transactional tables · Strict foreign keys · Optimistic cart locking · Decoupled payments · Isolated rider auth</text>
+
+  <rect x="30" y="108" width="745" height="416" rx="14" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="44" y="96" width="230.39999999999998" height="24" rx="12" fill="#065f46"/>
+  <text x="56" y="112" font-size="12.5" font-weight="700" fill="#ecfdf5" letter-spacing="0.02em">1 · Identity &amp; OAuth 2.1</text>
+  <rect x="805" y="108" width="765" height="416" rx="14" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="819" y="96" width="256.2" height="24" rx="12" fill="#065f46"/>
+  <text x="831" y="112" font-size="12.5" font-weight="700" fill="#ecfdf5" letter-spacing="0.02em">2 · Cart, Orders &amp; Payments</text>
+  <rect x="30" y="548" width="745" height="422" rx="14" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="44" y="536" width="290.59999999999997" height="24" rx="12" fill="#065f46"/>
+  <text x="56" y="552" font-size="12.5" font-weight="700" fill="#ecfdf5" letter-spacing="0.02em">3 · Genie Chat &amp; Group Ordering</text>
+  <rect x="805" y="548" width="765" height="422" rx="14" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="819" y="536" width="342.2" height="24" rx="12" fill="#065f46"/>
+  <text x="831" y="552" font-size="12.5" font-weight="700" fill="#ecfdf5" letter-spacing="0.02em">4 · Delivery Partners &amp; Notifications</text>
+  <!-- Relationships -->
+  <path d="M 273 186 L 298 186" fill="none" stroke="#059669" stroke-width="2"  stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M 273 200 L 285 200 L 285 292 L 518 292 L 518 186 L 530 186" fill="none" stroke="#059669" stroke-width="2"  stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M 313 386 L 342 386" fill="none" stroke="#059669" stroke-width="2"  stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M 160 268 L 160 314 L 420 314 L 420 332" fill="none" stroke="#059669" stroke-width="2"  stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M 1053 186 L 1075 186" fill="none" stroke="#059669" stroke-width="2"  stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M 1093 400 L 1122 400" fill="none" stroke="#059669" stroke-width="2"  stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M 293 626 L 325 626" fill="none" stroke="#059669" stroke-width="2"  stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M 170 728 L 170 760" fill="none" stroke="#059669" stroke-width="2"  stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M 1068 626 L 1094 626" fill="none" stroke="#059669" stroke-width="2"  stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M 1068 686 L 1307 686 L 1307 626 L 1320 626" fill="none" stroke="#059669" stroke-width="2"  stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M 758 258 L 790 258 L 790 186 L 823 186" fill="none" stroke="#64748b" stroke-width="1.5" stroke-dasharray="5,4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M 758 258 L 790 258 L 790 385 L 823 385" fill="none" stroke="#64748b" stroke-width="1.5" stroke-dasharray="5,4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M 958 490 L 958 536 L 1436 536 L 1436 590" fill="none" stroke="#64748b" stroke-width="1.5" stroke-dasharray="5,4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M 1093 445 L 1110 445 L 1110 536 L 1229 536 L 1229 798" fill="none" stroke="#64748b" stroke-width="1.5" stroke-dasharray="5,4" stroke-linejoin="round" stroke-linecap="round"/>
+  <g>
+    <rect x="48" y="150" width="225" height="118" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 48 159 Q 48 150 57 150 L 264 150 Q 273 150 273 159 L 273 180 L 48 180 Z" fill="#047857"/>
+    <text x="60" y="171" font-size="13.5" font-weight="700" fill="#ffffff">users</text>
+    <rect x="60" y="184" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="72" y="194.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="91" y="195" font-size="12" font-weight="600" fill="#0f172a">id</text>
+    <rect x="49" y="200" width="223" height="20" fill="#f0fdf4"/>
+    <text x="60" y="215" font-size="12" font-weight="400" fill="#0f172a">email (UQ)</text>
+    <text x="60" y="235" font-size="12" font-weight="400" fill="#0f172a">password_hash</text>
+    <rect x="49" y="240" width="223" height="20" fill="#f0fdf4"/>
+    <text x="60" y="255" font-size="12" font-weight="400" fill="#0f172a">profile JSON</text>
+  </g>
+  <g>
+    <rect x="298" y="150" width="210" height="98" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 298 159 Q 298 150 307 150 L 499 150 Q 508 150 508 159 L 508 180 L 298 180 Z" fill="#047857"/>
+    <text x="310" y="171" font-size="13.5" font-weight="700" fill="#ffffff">sessions</text>
+    <rect x="310" y="184" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="322" y="194.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="341" y="195" font-size="12" font-weight="600" fill="#0f172a">token_hash</text>
+    <rect x="299" y="200" width="208" height="20" fill="#f0fdf4"/>
+    <rect x="310" y="204" width="24" height="14" rx="4" fill="#e2e8f0"/>
+    <text x="322" y="214.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0f172a">FK</text>
+    <text x="341" y="215" font-size="12" font-weight="400" fill="#0f172a">user_id</text>
+    <text x="310" y="235" font-size="12" font-weight="400" fill="#0f172a">expires_at</text>
+  </g>
+  <g>
+    <rect x="530" y="150" width="228" height="158" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 530 159 Q 530 150 539 150 L 749 150 Q 758 150 758 159 L 758 180 L 530 180 Z" fill="#047857"/>
+    <text x="542" y="171" font-size="13.5" font-weight="700" fill="#ffffff">agent_tokens</text>
+    <rect x="542" y="184" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="554" y="194.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="573" y="195" font-size="12" font-weight="600" fill="#0f172a">id</text>
+    <rect x="531" y="200" width="226" height="20" fill="#f0fdf4"/>
+    <rect x="542" y="204" width="24" height="14" rx="4" fill="#e2e8f0"/>
+    <text x="554" y="214.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0f172a">FK</text>
+    <text x="573" y="215" font-size="12" font-weight="400" fill="#0f172a">user_id</text>
+    <text x="542" y="235" font-size="12" font-weight="400" fill="#0f172a">token_hash (UQ)</text>
+    <rect x="531" y="240" width="226" height="20" fill="#f0fdf4"/>
+    <text x="542" y="255" font-size="12" font-weight="400" fill="#0f172a">name</text>
+    <text x="542" y="275" font-size="12" font-weight="400" fill="#0f172a">created_at</text>
+    <rect x="531" y="280" width="226" height="20" fill="#f0fdf4"/>
+    <text x="542" y="295" font-size="12" font-weight="400" fill="#0f172a">expires_at</text>
+  </g>
+  <g>
+    <rect x="48" y="332" width="265" height="118" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 48 341 Q 48 332 57 332 L 304 332 Q 313 332 313 341 L 313 362 L 48 362 Z" fill="#047857"/>
+    <text x="60" y="353" font-size="13.5" font-weight="700" fill="#ffffff">oauth_clients</text>
+    <rect x="60" y="366" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="72" y="376.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="91" y="377" font-size="12" font-weight="600" fill="#0f172a">client_id</text>
+    <rect x="49" y="382" width="263" height="20" fill="#f0fdf4"/>
+    <text x="60" y="397" font-size="12" font-weight="400" fill="#0f172a">client_name</text>
+    <text x="60" y="417" font-size="12" font-weight="400" fill="#0f172a">redirect_uris JSON</text>
+    <rect x="49" y="422" width="263" height="20" fill="#f0fdf4"/>
+    <text x="60" y="437" font-size="12" font-weight="400" fill="#0f172a">created_at</text>
+  </g>
+  <g>
+    <rect x="342" y="332" width="416" height="178" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 342 341 Q 342 332 351 332 L 749 332 Q 758 332 758 341 L 758 362 L 342 362 Z" fill="#047857"/>
+    <text x="354" y="353" font-size="13.5" font-weight="700" fill="#ffffff">oauth_codes</text>
+    <rect x="354" y="366" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="366" y="376.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="385" y="377" font-size="12" font-weight="600" fill="#0f172a">code</text>
+    <rect x="343" y="382" width="414" height="20" fill="#f0fdf4"/>
+    <rect x="354" y="386" width="24" height="14" rx="4" fill="#e2e8f0"/>
+    <text x="366" y="396.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0f172a">FK</text>
+    <text x="385" y="397" font-size="12" font-weight="400" fill="#0f172a">user_id</text>
+    <rect x="354" y="406" width="24" height="14" rx="4" fill="#e2e8f0"/>
+    <text x="366" y="416.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0f172a">FK</text>
+    <text x="385" y="417" font-size="12" font-weight="400" fill="#0f172a">client_id</text>
+    <rect x="343" y="422" width="414" height="20" fill="#f0fdf4"/>
+    <text x="354" y="437" font-size="12" font-weight="400" fill="#0f172a">client_name</text>
+    <text x="354" y="457" font-size="12" font-weight="400" fill="#0f172a">redirect_uri</text>
+    <rect x="343" y="462" width="414" height="20" fill="#f0fdf4"/>
+    <text x="354" y="477" font-size="12" font-weight="400" fill="#0f172a">code_challenge</text>
+    <text x="354" y="497" font-size="12" font-weight="400" fill="#0f172a">expires_at</text>
+  </g>
+  <g>
+    <rect x="823" y="150" width="230" height="158" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 823 159 Q 823 150 832 150 L 1044 150 Q 1053 150 1053 159 L 1053 180 L 823 180 Z" fill="#047857"/>
+    <text x="835" y="171" font-size="13.5" font-weight="700" fill="#ffffff">carts</text>
+    <rect x="835" y="184" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="847" y="194.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="866" y="195" font-size="12" font-weight="600" fill="#0f172a">user_id (FK)</text>
+    <rect x="824" y="200" width="228" height="20" fill="#f0fdf4"/>
+    <text x="835" y="215" font-size="12" font-weight="400" fill="#0f172a">max_total</text>
+    <text x="835" y="235" font-size="12" font-weight="400" fill="#0f172a">version</text>
+    <rect x="824" y="240" width="228" height="20" fill="#f0fdf4"/>
+    <text x="835" y="255" font-size="12" font-weight="400" fill="#0f172a">fulfillment_mode</text>
+    <text x="835" y="275" font-size="12" font-weight="400" fill="#0f172a">dine_in_at</text>
+    <rect x="824" y="280" width="228" height="20" fill="#f0fdf4"/>
+    <text x="835" y="295" font-size="12" font-weight="400" fill="#0f172a">party_size</text>
+  </g>
+  <g>
+    <rect x="1075" y="150" width="220" height="138" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 1075 159 Q 1075 150 1084 150 L 1286 150 Q 1295 150 1295 159 L 1295 180 L 1075 180 Z" fill="#047857"/>
+    <text x="1087" y="171" font-size="13.5" font-weight="700" fill="#ffffff">cart_items</text>
+    <rect x="1087" y="184" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="1099" y="194.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="1118" y="195" font-size="12" font-weight="600" fill="#0f172a">user_id (FK)</text>
+    <rect x="1076" y="200" width="218" height="20" fill="#f0fdf4"/>
+    <rect x="1087" y="204" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="1099" y="214.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="1118" y="215" font-size="12" font-weight="600" fill="#0f172a">dish_id</text>
+    <text x="1087" y="235" font-size="12" font-weight="400" fill="#0f172a">quantity (1-99)</text>
+    <rect x="1076" y="240" width="218" height="20" fill="#f0fdf4"/>
+    <text x="1087" y="255" font-size="12" font-weight="400" fill="#0f172a">added_by</text>
+    <text x="1087" y="275" font-size="12" font-weight="400" fill="#0f172a">note</text>
+  </g>
+  <g>
+    <rect x="1317" y="150" width="235" height="118" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 1317 159 Q 1317 150 1326 150 L 1543 150 Q 1552 150 1552 159 L 1552 180 L 1317 180 Z" fill="#047857"/>
+    <text x="1329" y="171" font-size="13.5" font-weight="700" fill="#ffffff">confirmations</text>
+    <rect x="1329" y="184" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="1341" y="194.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="1360" y="195" font-size="12" font-weight="600" fill="#0f172a">user_id (FK)</text>
+    <rect x="1318" y="200" width="233" height="20" fill="#f0fdf4"/>
+    <text x="1329" y="215" font-size="12" font-weight="400" fill="#0f172a">id (UUID)</text>
+    <text x="1329" y="235" font-size="12" font-weight="400" fill="#0f172a">expires_at</text>
+    <rect x="1318" y="240" width="233" height="20" fill="#f0fdf4"/>
+    <text x="1329" y="255" font-size="12" font-weight="400" fill="#0f172a">second_confirmation</text>
+  </g>
+  <g>
+    <rect x="823" y="332" width="270" height="158" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 823 341 Q 823 332 832 332 L 1084 332 Q 1093 332 1093 341 L 1093 362 L 823 362 Z" fill="#047857"/>
+    <text x="835" y="353" font-size="13.5" font-weight="700" fill="#ffffff">orders</text>
+    <rect x="835" y="366" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="847" y="376.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="866" y="377" font-size="12" font-weight="600" fill="#0f172a">id (UUID)</text>
+    <rect x="824" y="382" width="268" height="20" fill="#f0fdf4"/>
+    <rect x="835" y="386" width="24" height="14" rx="4" fill="#e2e8f0"/>
+    <text x="847" y="396.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0f172a">FK</text>
+    <text x="866" y="397" font-size="12" font-weight="400" fill="#0f172a">user_id</text>
+    <text x="835" y="417" font-size="12" font-weight="400" fill="#0f172a">placed_at</text>
+    <rect x="824" y="422" width="268" height="20" fill="#f0fdf4"/>
+    <text x="835" y="437" font-size="12" font-weight="400" fill="#0f172a">cancelled_at</text>
+    <text x="835" y="457" font-size="12" font-weight="400" fill="#0f172a">receipt JSON</text>
+    <rect x="824" y="462" width="268" height="20" fill="#f0fdf4"/>
+    <text x="835" y="477" font-size="12" font-weight="400" fill="#0f172a">idempotency_key (UQ)</text>
+  </g>
+  <g>
+    <rect x="1122" y="318" width="430" height="178" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 1122 327 Q 1122 318 1131 318 L 1543 318 Q 1552 318 1552 327 L 1552 348 L 1122 348 Z" fill="#047857"/>
+    <text x="1134" y="339" font-size="13.5" font-weight="700" fill="#ffffff">payments</text>
+    <rect x="1134" y="352" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="1146" y="362.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="1165" y="363" font-size="12" font-weight="600" fill="#0f172a">id (UUID)</text>
+    <rect x="1123" y="368" width="428" height="20" fill="#f0fdf4"/>
+    <rect x="1134" y="372" width="24" height="14" rx="4" fill="#e2e8f0"/>
+    <text x="1146" y="382.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0f172a">FK</text>
+    <text x="1165" y="383" font-size="12" font-weight="400" fill="#0f172a">user_id</text>
+    <rect x="1134" y="392" width="24" height="14" rx="4" fill="#e2e8f0"/>
+    <text x="1146" y="402.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0f172a">FK</text>
+    <text x="1165" y="403" font-size="12" font-weight="400" fill="#0f172a">order_id (UQ)</text>
+    <rect x="1123" y="408" width="428" height="20" fill="#f0fdf4"/>
+    <text x="1134" y="423" font-size="12" font-weight="400" fill="#0f172a">transaction_id (UQ)</text>
+    <text x="1134" y="443" font-size="12" font-weight="400" fill="#0f172a">method · status · amount</text>
+    <rect x="1123" y="448" width="428" height="20" fill="#f0fdf4"/>
+    <text x="1134" y="463" font-size="12" font-weight="400" fill="#0f172a">instrument_label (masked)</text>
+    <text x="1134" y="483" font-size="12" font-weight="400" fill="#0f172a">idempotency_key · failure_reason</text>
+  </g>
+  <g>
+    <rect x="48" y="590" width="245" height="138" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 48 599 Q 48 590 57 590 L 284 590 Q 293 590 293 599 L 293 620 L 48 620 Z" fill="#047857"/>
+    <text x="60" y="611" font-size="13.5" font-weight="700" fill="#ffffff">conversations</text>
+    <rect x="60" y="624" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="72" y="634.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="91" y="635" font-size="12" font-weight="600" fill="#0f172a">id (UUID)</text>
+    <rect x="49" y="640" width="243" height="20" fill="#f0fdf4"/>
+    <rect x="60" y="644" width="24" height="14" rx="4" fill="#e2e8f0"/>
+    <text x="72" y="654.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0f172a">FK</text>
+    <text x="91" y="655" font-size="12" font-weight="400" fill="#0f172a">user_id</text>
+    <text x="60" y="675" font-size="12" font-weight="400" fill="#0f172a">title</text>
+    <rect x="49" y="680" width="243" height="20" fill="#f0fdf4"/>
+    <text x="60" y="695" font-size="12" font-weight="400" fill="#0f172a">updated</text>
+    <text x="60" y="715" font-size="12" font-weight="400" fill="#0f172a">context JSON</text>
+  </g>
+  <g>
+    <rect x="325" y="590" width="215" height="118" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 325 599 Q 325 590 334 590 L 531 590 Q 540 590 540 599 L 540 620 L 325 620 Z" fill="#047857"/>
+    <text x="337" y="611" font-size="13.5" font-weight="700" fill="#ffffff">chat_turns</text>
+    <rect x="337" y="624" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="349" y="634.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="368" y="635" font-size="12" font-weight="600" fill="#0f172a">id</text>
+    <rect x="326" y="640" width="213" height="20" fill="#f0fdf4"/>
+    <rect x="337" y="644" width="24" height="14" rx="4" fill="#e2e8f0"/>
+    <text x="349" y="654.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0f172a">FK</text>
+    <text x="368" y="655" font-size="12" font-weight="400" fill="#0f172a">conversation_id</text>
+    <text x="337" y="675" font-size="12" font-weight="400" fill="#0f172a">message</text>
+    <rect x="326" y="680" width="213" height="20" fill="#f0fdf4"/>
+    <text x="337" y="695" font-size="12" font-weight="400" fill="#0f172a">answer</text>
+  </g>
+  <g>
+    <rect x="562" y="590" width="196" height="118" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 562 599 Q 562 590 571 590 L 749 590 Q 758 590 758 599 L 758 620 L 562 620 Z" fill="#047857"/>
+    <text x="574" y="611" font-size="13.5" font-weight="700" fill="#ffffff">group_invites</text>
+    <rect x="574" y="624" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="586" y="634.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="605" y="635" font-size="12" font-weight="600" fill="#0f172a">user_id (FK)</text>
+    <rect x="563" y="640" width="194" height="20" fill="#f0fdf4"/>
+    <text x="574" y="655" font-size="12" font-weight="400" fill="#0f172a">restaurant_id</text>
+    <text x="574" y="675" font-size="12" font-weight="400" fill="#0f172a">key_hash (UQ)</text>
+    <rect x="563" y="680" width="194" height="20" fill="#f0fdf4"/>
+    <text x="574" y="695" font-size="12" font-weight="400" fill="#0f172a">expires_at</text>
+  </g>
+  <g>
+    <rect x="48" y="760" width="492" height="158" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 48 769 Q 48 760 57 760 L 531 760 Q 540 760 540 769 L 540 790 L 48 790 Z" fill="#047857"/>
+    <text x="60" y="781" font-size="13.5" font-weight="700" fill="#ffffff">shared_chats</text>
+    <rect x="60" y="794" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="72" y="804.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="91" y="805" font-size="12" font-weight="600" fill="#0f172a">conversation_id (FK)</text>
+    <rect x="49" y="810" width="490" height="20" fill="#f0fdf4"/>
+    <text x="60" y="825" font-size="12" font-weight="400" fill="#0f172a">key_hash (UQ)</text>
+    <text x="60" y="845" font-size="12" font-weight="400" fill="#0f172a">snapshot JSON</text>
+    <rect x="49" y="850" width="490" height="20" fill="#f0fdf4"/>
+    <text x="60" y="865" font-size="12" font-weight="400" fill="#0f172a">allow_group (0/1)</text>
+    <text x="60" y="885" font-size="12" font-weight="400" fill="#0f172a">guest_messages JSON</text>
+    <rect x="49" y="890" width="490" height="20" fill="#f0fdf4"/>
+    <text x="60" y="905" font-size="12" font-weight="400" fill="#0f172a">expires_at</text>
+  </g>
+  <g>
+    <rect x="823" y="590" width="245" height="178" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 823 599 Q 823 590 832 590 L 1059 590 Q 1068 590 1068 599 L 1068 620 L 823 620 Z" fill="#047857"/>
+    <text x="835" y="611" font-size="13.5" font-weight="700" fill="#ffffff">riders</text>
+    <rect x="835" y="624" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="847" y="634.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="866" y="635" font-size="12" font-weight="600" fill="#0f172a">id (UUID)</text>
+    <rect x="824" y="640" width="243" height="20" fill="#f0fdf4"/>
+    <text x="835" y="655" font-size="12" font-weight="400" fill="#0f172a">name · phone</text>
+    <text x="835" y="675" font-size="12" font-weight="400" fill="#0f172a">email (UQ)</text>
+    <rect x="824" y="680" width="243" height="20" fill="#f0fdf4"/>
+    <text x="835" y="695" font-size="12" font-weight="400" fill="#0f172a">password_hash</text>
+    <text x="835" y="715" font-size="12" font-weight="400" fill="#0f172a">city · lat · lng</text>
+    <rect x="824" y="720" width="243" height="20" fill="#f0fdf4"/>
+    <text x="835" y="735" font-size="12" font-weight="400" fill="#0f172a">service_radius_km</text>
+    <text x="835" y="755" font-size="12" font-weight="400" fill="#0f172a">available (0/1)</text>
+  </g>
+  <g>
+    <rect x="1094" y="590" width="205" height="98" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 1094 599 Q 1094 590 1103 590 L 1290 590 Q 1299 590 1299 599 L 1299 620 L 1094 620 Z" fill="#047857"/>
+    <text x="1106" y="611" font-size="13.5" font-weight="700" fill="#ffffff">rider_sessions</text>
+    <rect x="1106" y="624" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="1118" y="634.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="1137" y="635" font-size="12" font-weight="600" fill="#0f172a">token_hash</text>
+    <rect x="1095" y="640" width="203" height="20" fill="#f0fdf4"/>
+    <rect x="1106" y="644" width="24" height="14" rx="4" fill="#e2e8f0"/>
+    <text x="1118" y="654.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0f172a">FK</text>
+    <text x="1137" y="655" font-size="12" font-weight="400" fill="#0f172a">rider_id</text>
+    <text x="1106" y="675" font-size="12" font-weight="400" fill="#0f172a">expires_at</text>
+  </g>
+  <g>
+    <rect x="1320" y="590" width="232" height="158" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 1320 599 Q 1320 590 1329 590 L 1543 590 Q 1552 590 1552 599 L 1552 620 L 1320 620 Z" fill="#047857"/>
+    <text x="1332" y="611" font-size="13.5" font-weight="700" fill="#ffffff">rider_assignments</text>
+    <rect x="1332" y="624" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="1344" y="634.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="1363" y="635" font-size="12" font-weight="600" fill="#0f172a">order_id (FK)</text>
+    <rect x="1321" y="640" width="230" height="20" fill="#f0fdf4"/>
+    <rect x="1332" y="644" width="24" height="14" rx="4" fill="#e2e8f0"/>
+    <text x="1344" y="654.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0f172a">FK</text>
+    <text x="1363" y="655" font-size="12" font-weight="400" fill="#0f172a">rider_id</text>
+    <text x="1332" y="675" font-size="12" font-weight="400" fill="#0f172a">distance_km</text>
+    <rect x="1321" y="680" width="230" height="20" fill="#f0fdf4"/>
+    <text x="1332" y="695" font-size="12" font-weight="400" fill="#0f172a">status</text>
+    <text x="1332" y="715" font-size="12" font-weight="400" fill="#0f172a">rider_lat · rider_lng</text>
+    <rect x="1321" y="720" width="230" height="20" fill="#f0fdf4"/>
+    <text x="1332" y="735" font-size="12" font-weight="400" fill="#0f172a">accepted_at · updated_at</text>
+  </g>
+  <g>
+    <rect x="823" y="798" width="255" height="138" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 823 807 Q 823 798 832 798 L 1069 798 Q 1078 798 1078 807 L 1078 828 L 823 828 Z" fill="#047857"/>
+    <text x="835" y="819" font-size="13.5" font-weight="700" fill="#ffffff">push_subscriptions</text>
+    <rect x="835" y="832" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="847" y="842.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="866" y="843" font-size="12" font-weight="600" fill="#0f172a">id (UUID)</text>
+    <rect x="824" y="848" width="253" height="20" fill="#f0fdf4"/>
+    <rect x="835" y="852" width="24" height="14" rx="4" fill="#e2e8f0"/>
+    <text x="847" y="862.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0f172a">FK</text>
+    <text x="866" y="863" font-size="12" font-weight="400" fill="#0f172a">user_id</text>
+    <text x="835" y="883" font-size="12" font-weight="400" fill="#0f172a">endpoint (UQ)</text>
+    <rect x="824" y="888" width="253" height="20" fill="#f0fdf4"/>
+    <text x="835" y="903" font-size="12" font-weight="400" fill="#0f172a">p256dh · auth</text>
+    <text x="835" y="923" font-size="12" font-weight="400" fill="#0f172a">user_agent</text>
+  </g>
+  <g>
+    <rect x="1102" y="798" width="255" height="98" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 1102 807 Q 1102 798 1111 798 L 1348 798 Q 1357 798 1357 807 L 1357 828 L 1102 828 Z" fill="#047857"/>
+    <text x="1114" y="819" font-size="13.5" font-weight="700" fill="#ffffff">order_notification_state</text>
+    <rect x="1114" y="832" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="1126" y="842.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="1145" y="843" font-size="12" font-weight="600" fill="#0f172a">order_id (FK)</text>
+    <rect x="1103" y="848" width="253" height="20" fill="#f0fdf4"/>
+    <text x="1114" y="863" font-size="12" font-weight="400" fill="#0f172a">last_notified_status</text>
+    <text x="1114" y="883" font-size="12" font-weight="400" fill="#0f172a">updated_at</text>
+  </g>
+  <g>
+    <rect x="1380" y="798" width="172" height="78" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+    <path d="M 1380 807 Q 1380 798 1389 798 L 1543 798 Q 1552 798 1552 807 L 1552 828 L 1380 828 Z" fill="#047857"/>
+    <text x="1392" y="819" font-size="13.5" font-weight="700" fill="#ffffff">app_settings</text>
+    <rect x="1392" y="832" width="24" height="14" rx="4" fill="#047857"/>
+    <text x="1404" y="842.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+    <text x="1423" y="843" font-size="12" font-weight="600" fill="#0f172a">key</text>
+    <rect x="1381" y="848" width="170" height="20" fill="#f0fdf4"/>
+    <text x="1392" y="863" font-size="12" font-weight="400" fill="#0f172a">value (VAPID)</text>
+  </g>
+  <!-- Legend -->
+  <rect x="30" y="988" width="1540" height="36" rx="10" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1"/>
+  <rect x="46" y="999" width="24" height="14" rx="4" fill="#047857"/>
+  <text x="58" y="1009.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PK</text>
+  <text x="78" y="1010.5" font-size="12.5" fill="#065f46" font-weight="600">Primary Key</text>
+  <rect x="172" y="999" width="24" height="14" rx="4" fill="#e2e8f0"/>
+  <text x="184" y="1009.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0f172a">FK</text>
+  <text x="204" y="1010.5" font-size="12.5" fill="#065f46" font-weight="600">Foreign Key</text>
+  <line x1="304" y1="1006" x2="334" y2="1006" stroke="#059669" stroke-width="2"/>
+  <text x="342" y="1010.5" font-size="12.5" fill="#065f46" font-weight="600">In-group Relation</text>
+  <line x1="472" y1="1006" x2="502" y2="1006" stroke="#64748b" stroke-width="1.5" stroke-dasharray="5,4"/>
+  <text x="510" y="1010.5" font-size="12.5" fill="#065f46" font-weight="600">Cross-domain FK</text>
+  <text x="1552" y="1010.5" text-anchor="end" font-size="12.5" font-weight="600" fill="#065f46">In-memory seeded catalogue: 120 restaurants &amp; 3,000 dishes across 6 Indian cities</text>
+</svg>

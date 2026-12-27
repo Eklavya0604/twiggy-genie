@@ -937,6 +937,43 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       conversation(user, id);
       run('DELETE FROM shared_chats WHERE conversation_id=?', id);
     },
+    createCollaborativeInvite(user, title) {
+      return transaction(() => {
+        const cart = loadCart(user);
+        if (!cart.restaurant_id) {
+          throw new CommerceError(409, 'EMPTY_CART', 'Add a dish to your cart to choose the group restaurant first.');
+        }
+        const restaurant = orderableRestaurant(cart.restaurant_id, user);
+        const id = randomUUID();
+        const createdAt = now();
+        const expiresAt = createdAt + 24 * 60 * 60_000;
+        const cleanTitle = (title || `Group order · ${restaurant.name}`).slice(0, 80);
+        const turns = [{
+          message: `Started group order at ${restaurant.name}`,
+          answer: 'Share this link so friends can chat and add eligible dishes to your cart. Only you can place the order.',
+        }];
+        run('INSERT INTO conversations(id,user_id,title,updated) VALUES(?,?,?,?)', id, user.id, cleanTitle, createdAt);
+        run('INSERT INTO chat_turns(conversation_id,message,answer) VALUES(?,?,?)', id, turns[0].message, turns[0].answer);
+        const key = randomBytes(32).toString('base64url');
+        const snapshot = {
+          title: cleanTitle,
+          turns,
+          created_at: new Date(createdAt).toISOString(),
+          expires_at: new Date(expiresAt).toISOString(),
+        };
+        run(`INSERT INTO shared_chats (conversation_id, key_hash, snapshot, expires_at, allow_group, guest_messages)
+          VALUES (?, ?, ?, ?, 1, '[]')`,
+        id, createHash('sha256').update(key).digest('hex'), JSON.stringify(snapshot), expiresAt);
+        return {
+          key,
+          conversation_id: id,
+          restaurant_id: restaurant.id,
+          restaurant: restaurant.name,
+          city: user.city,
+          expires_at: snapshot.expires_at,
+        };
+      });
+    },
     readShare(key) {
       const row = get(`SELECT s.conversation_id, s.snapshot, s.allow_group, s.guest_messages, c.user_id AS owner_id
         FROM shared_chats s JOIN conversations c ON c.id = s.conversation_id

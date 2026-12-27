@@ -149,6 +149,35 @@ const tools = [
     }),
   },
   {
+    name: 'create_group_invite',
+    description: 'Create a shareable zero-signup group chat & cart invite link (valid 24 hours) for the restaurant currently in the cart. Friends open the link, enter their name once, chat live, and add eligible dishes enforcing the host’s diet, allergen, and budget guardrails. Only the host can place the order. Call add_to_cart first if the cart is empty.',
+    inputSchema: z.strictObject({
+      title: z.string().trim().min(1).max(80).optional(),
+    }),
+    outputSchema: z.strictObject({
+      invite_url: z.string(),
+      expires_at: z.iso.datetime(),
+      restaurant_id: schemas.restaurantId,
+      restaurant: z.string(),
+      city: z.enum(schemas.cities),
+      conversation_id: schemas.orderId,
+      no_signup_required: z.literal(true),
+    }),
+    run: (store, user, args, ctx) => {
+      const invite = store.createCollaborativeInvite(user, args.title);
+      const origin = (ctx?.baseUrl || process.env.PUBLIC_URL || 'https://twiggy.adityavaish.dev').replace(/\/$/, '');
+      return {
+        invite_url: `${origin}/shared.html#${invite.key}`,
+        expires_at: invite.expires_at,
+        restaurant_id: invite.restaurant_id,
+        restaurant: invite.restaurant,
+        city: invite.city,
+        conversation_id: invite.conversation_id,
+        no_signup_required: true,
+      };
+    },
+  },
+  {
     name: 'preview_order',
     description: 'Generate an itemized checkout preview with total (INR), delivery or Dine-In prep-only ETA, and a single-use 5-minute confirmation_id. Always show this preview clearly and wait for explicit user approval before calling place_order.',
     inputSchema: empty,
@@ -248,11 +277,11 @@ const errorHints = {
   TOO_LATE_TO_CANCEL: 'Explain that the order has already left for delivery and cannot be cancelled.',
 };
 
-export function createMcpServer(store, user) {
+export function createMcpServer(store, user, ctx = {}) {
   const server = new McpServer(
     { name: 'twiggy', version: '0.1.0' },
     {
-      instructions: 'Twiggy food-ordering assistant. Recommended flow: check get_profile if preferences may be unset -> search_restaurants -> get_menu -> add_to_cart -> preview_order -> wait for explicit user approval -> place_order. Never invent dish IDs, prices, or order IDs. Always respect next_step hints on errors.',
+      instructions: 'Twiggy food-ordering assistant. Recommended flow: check get_profile if preferences may be unset -> search_restaurants -> get_menu -> add_to_cart -> preview_order -> wait for explicit user approval -> place_order. Use create_group_invite when the user wants a shareable link so friends can add items to the cart without signing up. Never invent dish IDs, prices, or order IDs. Always respect next_step hints on errors.',
     },
   );
   for (const { name, run, ...config } of tools) {
@@ -260,7 +289,7 @@ export function createMcpServer(store, user) {
       let result;
       let isError = false;
       try {
-        result = run(store, user, args);
+        result = run(store, user, args, ctx);
       } catch (error) {
         isError = true;
         if (error instanceof CommerceError) {
@@ -295,7 +324,8 @@ export function mcpHandler(store, allowedOrigins) {
       return res.set('Allow', 'POST').status(405)
         .json({ jsonrpc: '2.0', error: { code: -32000, message: 'This endpoint accepts POST only.' }, id: null });
     }
-    const server = createMcpServer(store, req.user);
+    const baseUrl = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const server = createMcpServer(store, req.user, { baseUrl });
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true, sessionIdGenerator: undefined });
     res.on('close', () => server.close().catch(() => console.error('MCP transport close failed')));
     await server.connect(transport);

@@ -98,7 +98,7 @@ test('dashboard tokens work only on MCP, expire independently and can be revoked
   assert.equal((await call(other.client, 'view_cart')).total, 0);
   assert.equal((await fetch(`${endpoint}/${first.id}`, { method: 'DELETE', headers: bearer(owner.token) })).status, 204);
   await assert.rejects(() => desktop.listTools(), { code: 401 });
-  assert.equal((await inspector.listTools()).tools.length, 12);
+  assert.equal((await inspector.listTools()).tools.length, 13);
   assert.equal((await fetch(`${base}/api/auth/logout`, { method: 'POST', headers: bearer(owner.token) })).status, 204);
   assert.equal((await call(inspector, 'view_cart')).total, 343);
   time = second.expires_at;
@@ -112,7 +112,7 @@ test('official MCP client lists typed tools and completes a guarded checkout', a
   await other.listTools();
   assert.deepEqual(tools.map(tool => tool.name), [
     'search_restaurants', 'get_menu', 'add_to_cart', 'clear_cart', 'set_fulfillment', 'view_cart',
-    'preview_order', 'place_order', 'track_order', 'cancel_order',
+    'create_group_invite', 'preview_order', 'place_order', 'track_order', 'cancel_order',
     'get_profile', 'update_profile',
   ]);
   assert.ok(tools.every(tool => tool.inputSchema?.type === 'object' && tool.outputSchema?.type === 'object'));
@@ -228,4 +228,34 @@ test('MCP update_profile normalizes allergens, preserves saved_addresses, and re
   assert.equal(badDineIn.isError, true);
   assert.equal(JSON.parse(badDineIn.content[0].text).code, 'INVALID_DINE_IN_TIME');
   assert.ok(JSON.parse(badDineIn.content[0].text).next_step);
+});
+
+test('MCP create_group_invite requires a cart item and creates a working zero-signup shared link', async t => {
+  const { client } = await connect(t);
+  await call(client, 'create_group_invite', {}, 'EMPTY_CART');
+  await call(client, 'update_profile', { budget: 1000 });
+  await call(client, 'add_to_cart', { dish_id: 'D0001' });
+  const invite = await call(client, 'create_group_invite', { title: 'Friday team lunch' });
+  assert.equal(invite.no_signup_required, true);
+  assert.equal(invite.restaurant_id, 'R001');
+  assert.ok(invite.invite_url.startsWith(`${base}/shared.html#`));
+  const key = invite.invite_url.split('#')[1];
+  const shared = await fetch(`${base}/api/shared`, { headers: { 'X-Twiggy-Share': key } });
+  assert.equal(shared.status, 200);
+  const view = await shared.json();
+  assert.equal(view.allow_group, true);
+  assert.equal(view.group.restaurant, 'Chaat Hub 1');
+  assert.equal(view.group.cart_total, 343);
+  assert.ok(view.group.dishes.length > 0);
+
+  const guestDish = view.group.dishes.find(d => d.id !== 'D0001');
+  assert.ok(guestDish);
+
+  const guestAdd = await fetch(`${base}/api/shared/items`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Twiggy-Share': key },
+    body: JSON.stringify({ name: 'Riya', dish_id: guestDish.id, quantity: 1 }),
+  });
+  assert.equal(guestAdd.status, 201);
+  assert.ok((await call(client, 'view_cart')).items.some(i => i.added_by === 'Riya'));
 });
