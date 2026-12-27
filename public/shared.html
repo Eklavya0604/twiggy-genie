@@ -1,15 +1,40 @@
 <!doctype html>
-<html lang="en"><head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="referrer" content="no-referrer"><title>Shared chat · Twiggy Genie</title>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Shared chat · Twiggy Genie</title>
   <link rel="icon" href="/images/favicon.ico" sizes="any">
   <link rel="icon" href="/images/logo.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css"><script type="module" src="/shared.js"></script>
-</head><body><main><section class="panel">
-  <p class="eyebrow">TWIGGY GENIE · READ-ONLY SNAPSHOT</p>
-  <h1 id="title">Shared conversation</h1><div id="turns" aria-live="polite"></div>
-  <div class="account-actions"><a class="quiet invoice-link" href="/">Open Twiggy Genie →</a></div>
-</section></main></body></html>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/shared.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><img class="brand-logo" src="/images/logo.svg" alt="Twiggy Genie"></div>
+    <a class="quiet invoice-link" href="/">Open Twiggy Genie →</a>
+  </header>
+  <main>
+    <section class="panel shared-shell">
+      <div class="shared-head">
+        <div>
+          <p class="eyebrow">TWIGGY GENIE · READ-ONLY SNAPSHOT</p>
+          <h1 id="title">Shared conversation</h1>
+          <p id="shared-meta" class="muted fine">Loading snapshot…</p>
+        </div>
+        <button type="button" id="copy-shared-url" class="quiet">Copy link</button>
+      </div>
+      <div id="turns" class="shared-turns" aria-live="polite"></div>
+      <p id="shared-notice" class="fine muted" role="status"></p>
+      <div class="shared-footer">
+        <span class="muted fine">This is a private read-only snapshot. Future messages and checkout stay private to the owner.</span>
+        <a class="quiet invoice-link" href="/">Start your own order →</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

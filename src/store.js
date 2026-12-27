@@ -206,7 +206,7 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
     const cart = loadCart(owner);
     if (cart.restaurant_id !== invite.restaurant_id) throw new CommerceError(409, 'GROUP_CHANGED', 'The host changed restaurants. Request a fresh invite.');
     orderableRestaurant(cart.restaurant_id, owner);
-    return { owner, cart };
+    return { owner, cart, invite };
   }
 
   function changeCart(user, input, mode, groupKey) {
@@ -257,7 +257,7 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
           DO UPDATE SET max_total = excluded.max_total, version = carts.version + 1`, user.id, maxTotal);
         run(`INSERT INTO cart_items (user_id, dish_id, quantity, added_by, note) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, dish_id)
           DO UPDATE SET quantity = excluded.quantity,
-            added_by = COALESCE(excluded.added_by, cart_items.added_by),
+            added_by = COALESCE(cart_items.added_by, excluded.added_by),
             note = COALESCE(excluded.note, cart_items.note)`, user.id, dish.id, quantity, addedBy, input.note ?? null);
       } else {
         run('DELETE FROM cart_items WHERE user_id = ? AND dish_id = ?', user.id, dish.id);
@@ -410,16 +410,33 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
       const cart = loadCart(user);
       if (!cart.restaurant_id) throw new CommerceError(409, 'EMPTY_CART', 'Add a dish to your cart to choose the group restaurant first.');
       const key = randomBytes(32).toString('base64url');
+      const expiresAt = now() + 60 * 60_000;
       run('INSERT OR REPLACE INTO group_invites VALUES(?,?,?,?)', user.id, cart.restaurant_id,
-        createHash('sha256').update(key).digest('hex'), now() + 60 * 60_000);
-      return { key };
+        createHash('sha256').update(key).digest('hex'), expiresAt);
+      return { key, expires_at: new Date(expiresAt).toISOString() };
     },
     closeGroup: user => run('DELETE FROM group_invites WHERE user_id=?', user.id),
     groupMenu(user, key) {
-      const { owner, cart } = groupOwner(key, user);
+      const { owner, cart, invite } = groupOwner(key, user);
       const menu = getMenu(owner, cart.restaurant_id, {});
-      const remaining = (cart.max_total ?? owner.budget) - cart.total;
-      return { restaurant: menu.restaurant.name, remaining, dishes: menu.dishes.filter(dish => !dishRestriction(dish, user) && dish.price <= remaining) };
+      const maxTotal = cart.max_total ?? owner.budget;
+      const remaining = Math.max(0, maxTotal - cart.total);
+      return {
+        restaurant: menu.restaurant.name,
+        city: owner.city,
+        remaining,
+        cart_total: cart.total,
+        max_total: maxTotal,
+        expires_at: new Date(invite.expires_at).toISOString(),
+        current_items: cart.items.map(item => ({
+          name: item.name,
+          quantity: item.quantity,
+          subtotal: item.subtotal,
+          ...(item.added_by && { added_by: item.added_by }),
+          ...(item.note && { note: item.note }),
+        })),
+        dishes: menu.dishes.filter(dish => !dishRestriction(dish, user) && dish.price <= remaining),
+      };
     },
     updateProfile,
     newConversation(user) {
@@ -438,10 +455,17 @@ export function openStore(path, { now = Date.now, stageMs = 20_000 } = {}) {
         const turns = all('SELECT message,answer FROM chat_turns WHERE conversation_id=? ORDER BY id', id);
         if (!turns.length) throw new CommerceError(409, 'EMPTY_CHAT', 'Send a message before sharing.');
         const key = randomBytes(32).toString('base64url');
-        const expiresAt = now() + 24 * 60 * 60_000;
+        const createdAt = now();
+        const expiresAt = createdAt + 24 * 60 * 60_000;
+        const snapshot = {
+          title,
+          turns,
+          created_at: new Date(createdAt).toISOString(),
+          expires_at: new Date(expiresAt).toISOString(),
+        };
         run('INSERT OR REPLACE INTO shared_chats VALUES(?,?,?,?)', id, createHash('sha256').update(key).digest('hex'),
-          JSON.stringify({ title, turns }), expiresAt);
-        return { key, expires_at: new Date(expiresAt).toISOString() };
+          JSON.stringify(snapshot), expiresAt);
+        return { key, expires_at: snapshot.expires_at };
       });
     },
     revokeShare(user, id) {

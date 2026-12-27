@@ -172,7 +172,8 @@ async function openChat(id) {
     messages.replaceChildren();
     byId('message').value = '';
     for (const turn of thread?.turns ?? []) {
-      append(element('div', turn.message, 'bubble user'));
+      const isGroup = /^\[Group\s*·\s*/.test(turn.message);
+      append(element('div', turn.message, isGroup ? 'bubble group-msg' : 'bubble user'));
       append(element('div', turn.answer, 'bubble'));
     }
     renderCart(cart);
@@ -186,27 +187,74 @@ async function openChat(id) {
 
 byId('new-chat').addEventListener('click', () => openChat(null));
 const groupKey = /^#group=([A-Za-z0-9_-]{43})$/.exec(location.hash)?.[1];
-async function loadGroup() {
-  byId('group-panel').hidden = false;
+if (groupKey && byId('group-invite-banner')) byId('group-invite-banner').hidden = false;
+let groupPollTimer = null;
+
+async function copyField(fieldId, noticeId, okText = 'Link copied!') {
+  const input = byId(fieldId);
+  const notice = byId(noticeId);
+  if (!input?.value) return;
   try {
-    const group = await json('/group');
-    byId('group-info').textContent = `${group.restaurant} · ${money(group.remaining)} remaining in the host’s budget`;
-    byId('group-dish').replaceChildren(...group.dishes.map(d => new Option(`${d.name} · ${money(d.price)}`, d.id)));
-    byId('group-add').disabled = !group.dishes.length;
-  } catch (error) {
-    byId('group-info').textContent = error.message;
-    byId('group-add').disabled = true;
+    await navigator.clipboard.writeText(input.value);
+    if (notice) notice.textContent = okText;
+  } catch {
+    input.focus();
+    input.select();
+    if (notice) notice.textContent = 'Selected — use Copy on your device.';
   }
 }
+
+async function loadGroup() {
+  byId('group-panel').hidden = false;
+  if (groupKey) {
+    document.querySelector('[data-tab="cart"]')?.click();
+    if (!groupPollTimer) groupPollTimer = setInterval(() => { if (!byId('group-panel').hidden) loadGroup(); }, 10_000);
+  }
+  try {
+    const group = await json('/group');
+    const expiry = group.expires_at ? ` · expires ${new Date(group.expires_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '';
+    byId('group-info').textContent = `${group.restaurant} (${group.city}) · ${money(group.remaining)} left of ${money(group.max_total)}${expiry}`;
+    const itemsBox = byId('group-current-items');
+    if (itemsBox) {
+      itemsBox.replaceChildren();
+      if (group.current_items?.length) {
+        itemsBox.append(element('small', 'Already in group cart:', 'muted'));
+        for (const item of group.current_items) {
+          const line = element('div', undefined, 'group-cart-chip');
+          const label = [
+            `${item.quantity} × ${item.name}`,
+            item.added_by ? `by ${item.added_by}` : '',
+            item.note || '',
+          ].filter(Boolean).join(' · ');
+          line.append(element('span', label), element('strong', money(item.subtotal)));
+          itemsBox.append(line);
+        }
+      }
+    }
+    byId('group-dish').replaceChildren(...group.dishes.map(d => new Option(`${d.name} · ${money(d.price)}`, d.id)));
+    byId('group-add').disabled = !group.dishes.length;
+    if (!group.dishes.length) {
+      byId('group-info').textContent += ' · No eligible dishes fit the remaining budget.';
+    }
+  } catch (error) {
+    byId('group-info').textContent = error.message;
+    byId('group-current-items')?.replaceChildren();
+    byId('group-add').disabled = true;
+    if (groupPollTimer) { clearInterval(groupPollTimer); groupPollTimer = null; }
+  }
+}
+byId('group-refresh')?.addEventListener('click', loadGroup);
 byId('group-add').addEventListener('click', async () => {
   byId('group-add').disabled = true;
   try {
-    const name = byId('group-dish').selectedOptions[0].text;
+    const dishText = byId('group-dish').selectedOptions[0].text;
+    const quantity = Number(byId('group-qty')?.value ?? 1);
     const note = byId('group-note')?.value.trim();
-    await json('/group/items', { body: { dish_id: byId('group-dish').value, ...(note && { note }) } });
+    await json('/group/items', { body: { dish_id: byId('group-dish').value, quantity, ...(note && { note }) } });
     if (byId('group-note')) byId('group-note').value = '';
+    if (byId('group-qty')) byId('group-qty').value = '1';
     await loadGroup();
-    byId('group-info').textContent = `Added ${name}. ${byId('group-info').textContent}`;
+    byId('group-info').textContent = `Added ${quantity} × ${dishText}. ${byId('group-info').textContent}`;
   } catch (error) { await loadGroup(); byId('group-info').textContent = error.message; }
 });
 byId('clear-cart-btn')?.addEventListener('click', async () => {
@@ -220,46 +268,62 @@ byId('clear-cart-btn')?.addEventListener('click', async () => {
   }
 });
 byId('group-invite').addEventListener('click', () => {
+  const empty = !currentCart.items.length;
   byId('group-url').value = '';
-  byId('group-notice').textContent = '';
+  byId('group-expiry').textContent = '';
+  byId('copy-group').hidden = true;
+  byId('make-invite').disabled = empty;
+  byId('group-notice').textContent = empty ? 'Add at least one dish to choose the restaurant before inviting friends.' : '';
   byId('group-dialog').showModal();
 });
 byId('group-close').addEventListener('click', () => byId('group-dialog').close());
+byId('copy-group')?.addEventListener('click', () => copyField('group-url', 'group-notice', 'Invite link copied!'));
 byId('make-invite').addEventListener('click', async () => {
   try {
-    const { key } = await json('/cart/group', { method: 'POST' });
+    const { key, expires_at } = await json('/cart/group', { method: 'POST' });
     byId('group-url').value = `${location.origin}/#group=${key}`;
+    byId('copy-group').hidden = false;
+    byId('group-expiry').textContent = expires_at ? `Valid until ${new Date(expires_at).toLocaleString()}.` : 'Valid for 1 hour.';
     byId('group-url').select();
-    byId('group-notice').textContent = 'Copy the invite to share.';
+    byId('group-notice').textContent = 'Invite link ready — share it with friends!';
   } catch (error) { byId('group-notice').textContent = error.message; }
 });
 byId('end-invite').addEventListener('click', async () => {
   try {
     await json('/cart/group', { method: 'DELETE' });
     byId('group-url').value = '';
+    byId('group-expiry').textContent = '';
+    byId('copy-group').hidden = true;
     byId('group-notice').textContent = 'Invite closed.';
   } catch (error) { byId('group-notice').textContent = error.message; }
 });
 byId('share-chat').addEventListener('click', () => {
   byId('share-url').value = '';
+  byId('share-expiry').textContent = '';
+  byId('copy-share').hidden = true;
   byId('share-notice').textContent = conversationId ? '' : 'Send a message before sharing this chat.';
   byId('create-share').disabled = !conversationId || busy;
   byId('revoke-share').disabled = !conversationId;
   byId('share-dialog').showModal();
 });
 byId('close-share').addEventListener('click', () => byId('share-dialog').close());
+byId('copy-share')?.addEventListener('click', () => copyField('share-url', 'share-notice', 'Snapshot link copied!'));
 byId('create-share').addEventListener('click', async () => {
   try {
-    const { key } = await json(`/genie/conversations/${conversationId}/share`, { method: 'POST' });
+    const { key, expires_at } = await json(`/genie/conversations/${conversationId}/share`, { method: 'POST' });
     byId('share-url').value = `${location.origin}/shared.html#${key}`;
+    byId('copy-share').hidden = false;
+    byId('share-expiry').textContent = expires_at ? `Valid until ${new Date(expires_at).toLocaleString()}.` : 'Valid for 24 hours.';
     byId('share-url').select();
-    byId('share-notice').textContent = 'Link ready to copy.';
+    byId('share-notice').textContent = 'Snapshot link ready to copy!';
   } catch (error) { byId('share-notice').textContent = error.message; }
 });
 byId('revoke-share').addEventListener('click', async () => {
   try {
     await json(`/genie/conversations/${conversationId}/share`, { method: 'DELETE' });
     byId('share-url').value = '';
+    byId('share-expiry').textContent = '';
+    byId('copy-share').hidden = true;
     byId('share-notice').textContent = 'Link revoked.';
   } catch (error) { byId('share-notice').textContent = error.message; }
 });
@@ -650,7 +714,7 @@ authForm.addEventListener('submit', async event => {
     await json(signup ? '/auth/signup' : '/auth/login', { body });
     await connect();
     if (profile) {
-      document.querySelector('[data-tab="explore"]')?.click();
+      document.querySelector(`[data-tab="${groupKey ? 'cart' : 'explore'}"]`)?.click();
       detectNearestCity();
     }
     authForm.reset();
@@ -666,7 +730,7 @@ byId('demo').addEventListener('click', async event => {
     await json('/eval/token', { body: { city: 'Bengaluru', diet: 'veg', budget: 500, allergens: ['peanut'] } });
     await connect();
     if (profile) {
-      document.querySelector('[data-tab="explore"]')?.click();
+      document.querySelector(`[data-tab="${groupKey ? 'cart' : 'explore'}"]`)?.click();
       detectNearestCity();
     }
   } catch (error) {
@@ -1123,7 +1187,7 @@ try {
   }).catch(() => {});
   await connect();
   if (profile) {
-    document.querySelector('[data-tab="explore"]')?.click();
+    document.querySelector(`[data-tab="${groupKey ? 'cart' : 'explore'}"]`)?.click();
     detectNearestCity();
   }
   if (profile && !messages.children.length) {

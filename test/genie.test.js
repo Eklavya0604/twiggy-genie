@@ -212,7 +212,7 @@ test('saved conversations isolate user history and restore context without check
     assert.throws(() => store.shareChat(other, first.id), /not found/);
     const link = store.shareChat(user, first.id);
     const snapshot = store.readShare(link.key);
-    assert.deepEqual(Object.keys(snapshot), ['title', 'turns']);
+    assert.deepEqual(Object.keys(snapshot), ['title', 'turns', 'created_at', 'expires_at']);
     store.finishTurn(first.id, restored.turnId, 'New private response', {});
     assert.ok(!JSON.stringify(store.readShare(link.key)).includes('New private response'));
     assert.throws(() => store.revokeShare(other, first.id), /not found/);

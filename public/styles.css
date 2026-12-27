@@ -332,6 +332,34 @@ dialog::backdrop { background: #0f291c66; }
 #agent-connections .line { align-items: center; padding: .6rem .75rem; border: 1px solid var(--border); border-radius: .7rem; background: #fafdfb; }
 #agent-dialog #agent-done { justify-self: end; margin-top: .25rem; }
 .invoice { max-width: 42rem; margin: 2rem auto; }
+.bubble.group-msg {
+  align-self: flex-start; background: #ecfdf5; border: 1px dashed #6ee7b7;
+  color: #065f46; font-weight: 600; font-size: .88rem; border-radius: .85rem;
+}
+.group-banner {
+  margin: 0 0 .75rem; padding: .65rem .85rem; border-radius: .75rem;
+  background: #dcfce7; border: 1px solid #86efac; color: #14532d;
+  font-size: .86rem; font-weight: 650;
+}
+.group-panel {
+  margin-top: 1rem; padding: .9rem; border-radius: .9rem;
+  background: #f0fdf4; border: 1px solid #bbf7d0; display: grid; gap: .6rem;
+}
+.group-panel h3 { margin: 0; font-size: 1rem; color: #14532d; }
+.group-current-items { display: grid; gap: .35rem; }
+.group-cart-chip {
+  display: flex; justify-content: space-between; align-items: center; gap: .5rem;
+  padding: .42rem .65rem; border-radius: .6rem; background: #fff;
+  border: 1px solid #d4e4d9; font-size: .82rem;
+}
+.group-row { display: grid; grid-template-columns: 5rem 1fr; gap: .5rem; }
+.shared-shell { max-width: 48rem; margin: 1.5rem auto; display: grid; gap: 1.1rem; }
+.shared-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: .9rem; }
+.shared-head h1 { margin: .35rem 0 .25rem; font-size: clamp(1.35rem, 3vw, 1.9rem); }
+.shared-turns { display: flex; flex-direction: column; gap: .7rem; min-height: 8rem; }
+.shared-footer { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: .9rem; }
+.shared-error { padding: 1.25rem; border-radius: .9rem; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
+.shared-error p { margin: .35rem 0 0; }
 .invoice-table { width: 100%; border-collapse: collapse; margin: 1.1rem 0; font-size: .92rem; }
 .invoice-table th, .invoice-table td { text-align: left; padding: .6rem .5rem; border-bottom: 1px solid var(--border); }
 .invoice-table th:last-child, .invoice-table td:last-child { text-align: right; }

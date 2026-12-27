@@ -36,6 +36,7 @@
         <p>Tell Genie what you’re craving. Find a dish that fits your budget, diet and delivery time, then review your cart before you order.</p>
       </div>
       <section class="auth panel" aria-labelledby="auth-title">
+        <p id="group-invite-banner" class="group-banner" hidden>You’ve been invited to a group order! Sign in or create an account to add your dishes.</p>
         <h2 id="auth-title">Sign in</h2>
         <p class="muted fine">Your preferences stay saved across web, voice, and MCP.</p>
         <form id="auth-form">
@@ -114,12 +115,19 @@
           </div>
           <div id="cart-lines" aria-live="polite"></div>
           <button type="button" id="group-invite" class="quiet">Invite friends to add dishes</button>
-          <section id="group-panel" hidden>
-            <h3>Group order</h3>
-            <p id="group-info"></p>
+          <section id="group-panel" class="group-panel" hidden>
+            <div class="order-card-head">
+              <h3>Group order</h3>
+              <button type="button" id="group-refresh" class="quiet">Refresh</button>
+            </div>
+            <p id="group-info" class="fine muted"></p>
+            <div id="group-current-items" class="group-current-items"></div>
             <label>Dish to contribute <select id="group-dish"></select></label>
-            <label>Note / customization (optional) <input id="group-note" maxlength="160" placeholder="e.g. less spicy, extra chutney"></label>
-            <button id="group-add" type="button">Add one to group</button>
+            <div class="group-row">
+              <label>Qty <select id="group-qty"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
+              <label>Note / customization <input id="group-note" maxlength="160" placeholder="e.g. less spicy"></label>
+            </div>
+            <button id="group-add" type="button">Add to group cart</button>
           </section>
         </div>
         <div id="tab-orders" hidden>
@@ -186,14 +194,17 @@
     <p>Links expire after 24 hours. Creating a new link replaces the old one.</p>
     <p class="fine muted"><strong>Want friends to add dishes?</strong> Close this and click <strong>Invite friends to add dishes</strong> inside the <strong>Cart</strong> tab.</p>
     <label>Snapshot link <input id="share-url" readonly></label>
+    <p id="share-expiry" class="fine muted"></p>
     <p id="share-notice" role="status"></p>
-    <div class="account-actions"><button id="create-share">Create link</button><button id="revoke-share" class="quiet">Revoke link</button><button id="close-share" class="quiet">Close</button></div>
+    <div class="account-actions"><button id="create-share">Create link</button><button type="button" id="copy-share" class="quiet" hidden>Copy link</button><button id="revoke-share" class="quiet">Revoke link</button><button id="close-share" class="quiet">Close</button></div>
   </dialog>
   <dialog id="group-dialog">
     <h2>Group order invite</h2>
-    <p>Signed-in friends in your city can add dishes from this restaurant for one hour. Your cart budget and both profiles apply. Only you can check out.</p>
-    <label>Invite link <input id="group-url" readonly></label><p id="group-notice" role="status"></p>
-    <div class="account-actions"><button id="make-invite">Create invite</button><button id="end-invite" class="quiet">Close invite</button><button id="group-close" class="quiet">Done</button></div>
+    <p>Signed-in friends in your city can add dishes from this restaurant for one hour. Your cart budget and both profiles apply, and every friend’s addition appears in your cart and chat. Only you can check out.</p>
+    <label>Invite link <input id="group-url" readonly></label>
+    <p id="group-expiry" class="fine muted"></p>
+    <p id="group-notice" role="status"></p>
+    <div class="account-actions"><button id="make-invite">Create invite</button><button type="button" id="copy-group" class="quiet" hidden>Copy link</button><button id="end-invite" class="quiet">Close invite</button><button id="group-close" class="quiet">Done</button></div>
   </dialog>
   <dialog id="profile-dialog" aria-label="Account Profile">
     <div class="pf-banner">
